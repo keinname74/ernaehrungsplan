@@ -1,0 +1,1929 @@
+/*
+ * Ernährungsplan – Aussehen.
+ *
+ * Ruhige, weiche Kacheln auf neutralem Grau. Zahlen groß und fett, ein frisches Grün für
+ * Kalorien und wichtige Knöpfe, je Makro eine feste eigene Farbe.
+ * Hell und dunkel wechseln von selbst mit der Einstellung des Geräts.
+ * Zuerst stehen die Regeln fürs Handy, weiter unten die für breite Bildschirme.
+ */
+
+@font-face {
+  font-family: "Manrope";
+  font-weight: 400 800;
+  font-display: swap;
+  src: url("schrift/manrope.woff2") format("woff2");
+}
+
+/* ---------- Farben: hell ---------- */
+:root {
+  color-scheme: light;
+  --grund: #efefec;
+  --flaeche: #ffffff;
+  --tinte: #161616;
+  --tinte-2: #63635d;
+  --linie: #e4e4e0;
+  --rand: #8e8e86;
+  --akzent: #0a8548;
+  --akzent-tinte: #ffffff;
+  --akzent-spur: #d3eadd;
+  --kohlenhydrate: #f2a600;
+  --kohlenhydrate-spur: #f8e7bd;
+  --eiweiss: #257de0;
+  --eiweiss-spur: #d3e4f8;
+  --fett: #ee7fac;
+  --fett-spur: #fbdfe9;
+  --neutral: #8e8e86;
+  --neutral-spur: #e4e4e0;
+  --streifen: rgba(22, 22, 22, 0.3);
+  --warn-grund: #fff0c2;
+  --warn-tinte: #6b4700;
+  --fehler: #b3261e;
+  --fehler-flaeche: #a3221b;
+  --beruehrt: rgba(22, 22, 22, 0.06);
+  --schwebe: 0 6px 22px rgba(22, 22, 22, 0.14);
+  --schleier: rgba(22, 22, 22, 0.45);
+
+  /* Knöpfe ohne Farbe nehmen den Ton der jeweils anderen Fläche, damit sie sich abheben. */
+  --knopf-grund: var(--flaeche);
+
+  --schrift: "Manrope", "Segoe UI", system-ui, sans-serif;
+
+  /* Platz, den das iPhone für Uhrzeit, Kamera-Aussparung und den Strich am unteren Rand braucht. Sonst 0. */
+  --rand-oben: env(safe-area-inset-top, 0px);
+  --rand-unten: env(safe-area-inset-bottom, 0px);
+  --rand-links: env(safe-area-inset-left, 0px);
+  --rand-rechts: env(safe-area-inset-right, 0px);
+
+  /* Was die Bildschirmtastatur gerade verdeckt. Beides setzt app.js, solange sie offen ist. */
+  --sicht-oben: 0px;
+  --sicht-unten: 0px;
+
+  /* So hoch ist die feste Leiste am Handy, ohne den Rand darunter. */
+  --leiste: 62px;
+}
+
+/* ---------- Farben: dunkel (eigene Töne, nicht einfach umgekehrt) ---------- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --grund: #111111;
+    --flaeche: #1c1c1c;
+    --tinte: #f3f3f1;
+    --tinte-2: #a5a59f;
+    --linie: #2c2c2c;
+    --rand: #70706a;
+    --akzent: #27c877;
+    --akzent-tinte: #06240f;
+    --akzent-spur: #153826;
+    --kohlenhydrate: #d28e05;
+    --kohlenhydrate-spur: #3a2c0c;
+    --eiweiss: #338ced;
+    --eiweiss-spur: #14304f;
+    --fett: #e24d8b;
+    --fett-spur: #43182a;
+    --neutral: #a5a59f;
+    --neutral-spur: #333333;
+    --streifen: rgba(17, 17, 17, 0.45);
+    --warn-grund: #3d310d;
+    --warn-tinte: #f3d58a;
+    --fehler: #ff8f85;
+    --beruehrt: rgba(255, 255, 255, 0.08);
+    --schwebe: 0 6px 22px rgba(0, 0, 0, 0.55);
+    --schleier: rgba(0, 0, 0, 0.62);
+  }
+}
+
+/* ---------- Grundlagen ---------- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--grund); /* von Anfang an die richtige Farbe, auch im Dunkeln */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  touch-action: manipulation; /* doppeltes Tippen vergrößert die Seite nicht */
+}
+
+body {
+  margin: 0;
+  background: var(--grund);
+  color: var(--tinte);
+  font: 500 16px/1.45 var(--schrift);
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2, h3, p, ul, dl, dd, fieldset, legend {
+  margin: 0;
+  padding: 0;
+}
+
+ul { list-style: none; }
+
+fieldset {
+  min-width: 0;
+  border: 0;
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+}
+
+button { cursor: pointer; }
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+b { font-weight: 800; }
+
+:focus-visible {
+  outline: 3px solid var(--akzent);
+  outline-offset: 2px;
+}
+
+/* Zahlen: alle Ziffern gleich breit, damit nichts springt, wenn sich ein Wert ändert. */
+.zahl, .kcal, b, dd, input {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Nur für Vorleseprogramme, auf dem Bildschirm unsichtbar */
+.nur-vorlesen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Erst auf breiten Bildschirmen zu sehen (am Handy übernimmt der runde Plus-Knopf unten) */
+.knopf.nur-breit { display: none; }
+
+.app {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--rand-oben) max(16px, var(--rand-rechts)) calc(var(--leiste) + var(--rand-unten) + 86px) max(16px, var(--rand-links));
+}
+
+/* ---------- Kopf: Überschrift, Datum, Blättern ---------- */
+.kopf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "titel wahl" "datum datum";
+  align-items: center;
+  gap: 2px 12px;
+  padding: 20px 4px 16px;
+}
+
+.kopf h1 {
+  grid-area: titel;
+  font-size: 34px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.tagwahl {
+  grid-area: wahl;
+  display: flex;
+  gap: 8px;
+}
+
+.datumszeile {
+  grid-area: datum;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-height: 36px;
+}
+
+/* Das Datum ist ein Knopf: Antippen öffnet den Kalender. */
+.datumswahl {
+  position: relative;
+  min-width: 0;
+  margin-left: -8px; /* so steht der Text genau unter der Überschrift */
+  border-radius: 10px;
+}
+
+.datum {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--tinte-2);
+  font-size: 15px;
+  text-align: left;
+}
+
+.datum svg { flex: 0 0 auto; }
+
+/* Das eigentliche Datumsfeld bleibt unsichtbar. Es liefert nur den Kalender. */
+input.datum-eingabe[type="date"] {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 1px;
+  max-width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  /* Das iPhone macht Datumsfelder sonst breiter als angegeben. Die Seite ließ sich dadurch zur Seite schieben. */
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Am Handy: Das unsichtbare Feld liegt genau über dem Datum und fängt den Finger auf. Safari öffnet
+   den Kalender nur so. Größer als das Datum selbst wird es nie, darum lässt sich nichts verschieben. */
+.datumswahl.direkt { overflow: hidden; }
+
+.datumswahl.direkt input.datum-eingabe[type="date"] {
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  pointer-events: auto;
+}
+
+/* Solange der Kalender offen ist, ist das Datum leicht hinterlegt. */
+.datumswahl.direkt:focus-within { background-color: var(--beruehrt); }
+
+/* Kennt ein älterer Browser das Öffnen per Knopf nicht, wird das Feld selbst gezeigt. */
+input.datum-eingabe.sichtbar[type="date"] {
+  position: static;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--rand);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---------- Knöpfe ---------- */
+.rund {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--knopf-grund);
+}
+
+.knopf {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 999px;
+  background-color: var(--knopf-grund);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.knopf.klein {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 14px;
+}
+
+.knopf.haupt {
+  background-color: var(--akzent);
+  color: var(--akzent-tinte);
+  font-weight: 800;
+}
+
+@media (hover: hover) {
+  .knopf:hover:not(:disabled),
+  .rund:hover:not(:disabled),
+  .hinzu:hover,
+  .datum:hover,
+  .treffer:hover {
+    background-image: linear-gradient(var(--beruehrt), var(--beruehrt));
+  }
+
+  .zeilenkopf:hover .name,
+  .mahlzeit-kopf:hover .name,
+  .mz-name:hover span { text-decoration: underline; }
+}
+
+/* ---------- Kacheln ---------- */
+.tafel {
+  --knopf-grund: var(--grund);
+  container-type: inline-size;
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--flaeche);
+}
+
+.tafel h2 {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.tafelkopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.spalte,
+.stapel {
+  display: grid;
+  gap: 12px;
+}
+
+.leer {
+  padding: 12px 0 4px;
+  color: var(--tinte-2);
+}
+
+.hinweis {
+  color: var(--tinte-2);
+  font-size: 14px;
+}
+
+.unbekannt {
+  color: var(--tinte-2);
+  font-style: italic;
+  font-weight: 500;
+}
+
+/* Fehlt irgendwo ein Wert, steht dieses Schild dabei. */
+.marke {
+  display: inline-block;
+  padding: 1px 8px 2px;
+  border-radius: 999px;
+  background: var(--warn-grund);
+  color: var(--warn-tinte);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Das ruhige Schild "entfernt" an einer Mahlzeit, die es nur noch an früheren Tagen gibt */
+.marke.leise {
+  margin-left: 4px;
+  background: var(--grund);
+  color: var(--tinte-2);
+  letter-spacing: 0;
+  vertical-align: 2px;
+}
+
+.vorsatz {
+  color: var(--tinte-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- Kalorien: die große Zahl ---------- */
+.gross {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 6px 0 16px;
+}
+
+.gross .vorsatz { flex-basis: 100%; }
+
+.gross .zahl {
+  font-size: clamp(64px, 21vw, 88px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+
+/* Ab fünf Ziffern etwas kleiner, damit die Zahl in die Kachel passt */
+.gross.lang .zahl { font-size: clamp(44px, 14vw, 62px); }
+
+.gross .einheit {
+  color: var(--tinte-2);
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.kalorien .hinweis { margin-top: -4px; }
+
+/* Balken: Der leere Teil ist ein blasser Ton derselben Farbe. */
+.balken {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--farbe-spur, var(--akzent-spur));
+  overflow: hidden;
+}
+
+.balken.dick { height: 16px; }
+
+.fuellung {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--farbe, var(--akzent));
+  transition: width 600ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Über dem Ziel: Schraffur im Balken, dazu stehen die Worte daneben. Farbe allein sagt es nie. */
+.balken.ueber .fuellung {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--streifen) 6px 9px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fuellung { transition: none; }
+}
+
+.kalorien-fuss {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-top: 12px;
+  color: var(--tinte-2);
+  font-size: 14px;
+}
+
+.kalorien-fuss b { color: var(--tinte); }
+
+/* ---------- Makros: drei Spalten nebeneinander ---------- */
+.makros h2 { margin-bottom: 14px; }
+
+.drei {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 14px;
+}
+
+.makro { min-width: 0; }
+
+.kohlenhydrate { --farbe: var(--kohlenhydrate); --farbe-spur: var(--kohlenhydrate-spur); }
+.eiweiss { --farbe: var(--eiweiss); --farbe-spur: var(--eiweiss-spur); }
+.fett { --farbe: var(--fett); --farbe-spur: var(--fett-spur); }
+
+/* Zucker und Ballaststoffe sind mit Absicht grau. Farbe tragen nur die Kalorien und die Makros. */
+.zucker,
+.ballaststoffe { --farbe: var(--neutral); --farbe-spur: var(--neutral-spur); }
+
+.makro-name {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* Die Zahl und klein dahinter ihre Einheit */
+.makro-zahl {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: 6px;
+  line-height: 1;
+}
+
+.makro-zahl .vorsatz {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.makro-zahl .zahl {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+
+.makro-zahl .einheit {
+  min-width: 0;
+  margin-left: 4px;
+  font-size: 14px;
+}
+
+.makro .balken { margin-top: 10px; }
+
+.makro-rest {
+  margin-top: 11px; /* so wirken alle drei Abstände gleich groß */
+  color: var(--tinte-2);
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.makro-rest b { color: var(--tinte); }
+
+.makro-marke { margin-top: 6px; }
+
+.makros > div > .hinweis { margin-top: 14px; }
+
+/* Unter den Makros: die Zeile "Details". Zugeklappt nur das Wort und der Pfeil,
+   aufgeklappt darunter die ganze Tagessumme. */
+.tagessumme:not(:empty) {
+  margin-top: 16px;
+  border-top: 1px solid var(--linie);
+}
+
+.zeilenkopf.weitere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 18px;
+  padding: 14px 4px 0 0;
+  color: var(--tinte-2);
+  font-size: 13.5px;
+}
+
+.weitere .pfeil { margin-left: auto; }
+
+.tagessumme .mehr { margin: 12px 0 0; }
+
+/* In der Tagessumme steht jeder Wert in einer eigenen Zeile, auch in einer breiten Kachel. */
+.tagessumme .werte { grid-template-columns: minmax(0, 1fr); }
+
+.mehr-titel {
+  margin-bottom: 8px;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mehr .hinweis { margin-top: 10px; }
+
+/* ---------- Mahlzeiten ---------- */
+.mahlzeiten {
+  display: grid;
+  gap: 12px;
+  margin-top: 28px;
+}
+
+.reihe {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.reihe h2 {
+  margin-right: auto;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* Zwei gleich große Knöpfe neben der Überschrift. Am Handy stehen sie in voller Breite darunter. */
+.paar {
+  flex: 1 1 100%;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+/* Unter dem Letzten in der Kachel ist immer gleich viel Platz, egal ob etwas eingetragen oder aufgeklappt ist. */
+.mahlzeit { padding: 16px 16px 16px 20px; }
+
+.mahlzeit header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Name und kcal bekommen allen Platz bis zum Plus. Auch ein sehr langer Name bleibt in der
+   Kachel: Er bricht um, statt hinauszuragen. */
+.mahlzeit header > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.mahlzeit h3 {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.sub {
+  margin-top: 1px;
+  color: var(--tinte-2);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.sub b { color: var(--tinte); }
+
+/* Steht etwas in der Mahlzeit, sind Name und kcal zusammen ein Knopf, der ihre Nährwerte aufklappt. */
+.mahlzeit-kopf {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "name name" "kcal pfeil";
+  column-gap: 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+.mahlzeit-kopf .name { grid-area: name; }
+.mahlzeit-kopf .sub { grid-area: kcal; }
+
+.mahlzeit-kopf .pfeil {
+  grid-area: pfeil;
+  justify-self: start;
+}
+
+.mahlzeit-kopf:focus-visible {
+  border-radius: 10px;
+  outline-offset: 4px;
+}
+
+.mahlzeit > .mehr { margin: 12px 0 0; }
+
+/* Die letzte Zeile bringt unten selbst schon Platz mit. */
+.mahlzeit .zeilen { margin-bottom: -11px; }
+
+/* Das Plus bei jeder Mahlzeit ist die wichtigste Aktion: ein grünes Zeichen auf dem ruhigen
+   Grund der Knöpfe. Über dieses Plus kommt ein Lebensmittel in genau diese Mahlzeit. */
+.plus { color: var(--akzent); }
+
+/* ---------- Zeilen zum Aufklappen (Einträge, Lebensmittel) ---------- */
+.zeilen { margin-top: 12px; }
+
+.zeile { border-top: 1px solid var(--linie); }
+
+.zeilenkopf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(2.6rem, auto) 12px;
+  align-items: baseline;
+  column-gap: 12px;
+  width: 100%;
+  padding: 11px 4px 11px 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.zeilenkopf:focus-visible {
+  border-radius: 10px;
+  outline-offset: -1px;
+}
+
+.zeilenkopf .name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.zeilenkopf .menge {
+  color: var(--tinte-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.zeilenkopf .kcal {
+  font-weight: 800;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.kcal .einheit-klein {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* Der kleine Pfeil zeigt nach unten, aufgeklappt nach oben. */
+.pfeil {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid var(--tinte-2);
+  border-bottom: 2px solid var(--tinte-2);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+[aria-expanded="true"] > .pfeil { transform: translateY(2px) rotate(-135deg); }
+
+/* Wo er in jeder Kachel oder Zeile steht, ist er kleiner und blasser, damit er nicht ablenkt. */
+.mahlzeit-kopf .pfeil,
+.nw-kopf .pfeil {
+  width: 6px;
+  height: 6px;
+  border-color: var(--rand);
+  border-width: 0 1.5px 1.5px 0;
+}
+
+.mehr {
+  --knopf-grund: var(--flaeche);
+  margin: 0 0 12px;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  background: var(--grund);
+}
+
+.werte {
+  display: grid;
+  gap: 7px 20px;
+}
+
+.werte div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.werte dt { color: var(--tinte-2); }
+
+.werte dd {
+  font-weight: 700;
+  text-align: right;
+}
+
+.summenwert {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px 6px;
+}
+
+/* Ist in der Kachel genug Platz, stehen die Werte zweispaltig. */
+@container (min-width: 430px) {
+  .werte { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.knoepfe {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.knoepfe .knopf {
+  flex: 1;
+  min-height: 40px;
+  font-size: 14px;
+}
+
+/* In einer sehr breiten Kachel werden die Knöpfe nicht endlos lang. */
+@container (min-width: 640px) {
+  .knoepfe .knopf {
+    flex: 0 0 auto;
+    min-width: 190px;
+  }
+}
+
+/* ---------- Bereich "Nährwerte": eine ruhige Tabelle mit dünnen Balken ---------- */
+/* Alle sechs Zeilen passen auf einen Handy-Bildschirm, und bis zur Leiste unten bleibt Luft. */
+.naehrwerte {
+  /* Die Kopfzeile und jede Zeile haben dieselben festen Spalten. Nur so stehen die Zahlen genau untereinander. */
+  --nw-spalten: minmax(0, 1fr) 59px 42px 54px 9px;
+  --nw-abstand: 9px;
+  position: relative;
+  max-width: 680px;
+  padding: 18px 18px 26px;
+}
+
+.naehrwerte > div > .hinweis { padding-bottom: 14px; }
+
+.naehrwerte .mehr > .leiser { font-size: 14px; }
+
+.naehrwerte .zeilen { margin-top: 0; }
+
+/* Trennlinien gibt es hier nicht: Der dünne Balken unter jeder Zeile trennt sie schon. */
+.naehrwerte .zeile { border-top: 0; }
+
+.nw-spalten,
+.nw-kopf {
+  display: grid;
+  grid-template-columns: var(--nw-spalten);
+  column-gap: var(--nw-abstand);
+}
+
+/* Was breiter ist als seine Spalte, ragt nach links hinaus. Rechts bleibt alles auf einer Linie. */
+.nw-spalten span,
+.nw-zahl {
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.nw-spalten {
+  color: var(--tinte-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nw-spalten span:first-child { grid-column: 2; }
+
+/* Die Zeile ist ein Knopf: Name und Zahlen, darunter der Balken über die ganze Breite. */
+.nw-kopf {
+  grid-template-areas: "name gegessen ziel uebrig pfeil" "balken balken balken balken balken";
+  align-items: baseline;
+  row-gap: 13px;
+  width: 100%;
+  padding: 20px 0 0;
+  border: 0;
+  background: transparent;
+  line-height: 24px; /* gilt für jede Schriftgröße, so sind alle Zeilen gleich hoch */
+  text-align: left;
+}
+
+.nw-kopf:focus-visible {
+  border-radius: 10px;
+  outline-offset: 3px;
+}
+
+.nw-kopf .pfeil {
+  grid-area: pfeil;
+  align-self: start;
+  justify-self: center;
+  margin-top: 9px;
+}
+
+.nw-name { grid-area: name; }
+
+.nw-titel {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.nw-einheit {
+  color: var(--tinte-2);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Das Schild "unvollständig" steht in einer eigenen Zeile unter dem Namen. */
+.nw-name .marke {
+  display: block;
+  width: max-content;
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.nw-zahl {
+  color: var(--tinte-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.nw-gegessen { grid-area: gegessen; }
+.nw-ziel { grid-area: ziel; }
+
+/* Was übrig ist, zählt am meisten: größer, fett und in der Farbe des Textes */
+.nw-uebrig {
+  grid-area: uebrig;
+  color: var(--tinte);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.nw-uebrig.lang { font-size: 14px; }
+
+/* Über dem Ziel. Das Minus sagt dasselbe, die Farbe ist also nie der einzige Hinweis. */
+.nw-uebrig.ueber { color: var(--fehler); }
+
+.nw-uebrig svg {
+  display: inline-block;
+  margin: 0 -2px -3px 0;
+}
+
+.balken.duenn {
+  grid-area: balken;
+  display: block;
+  height: 3px;
+}
+
+.naehrwerte .mehr { margin: 10px 0 4px; }
+
+/* Schmale Handys: Die Zahlen rücken zusammen, damit jeder Name mit seiner Einheit in eine Zeile passt. */
+@media (max-width: 389px) {
+  .naehrwerte {
+    --nw-spalten: minmax(0, 1fr) 46px 38px 55px 8px;
+    --nw-abstand: 7px;
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 369px) {
+  .naehrwerte {
+    --nw-spalten: minmax(0, 1fr) 38px 34px 49px 8px;
+    --nw-abstand: 5px;
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .nw-titel { font-size: 15px; }
+  .nw-zahl { font-size: 14px; }
+  .nw-uebrig { font-size: 16px; }
+}
+
+/* Ist genug Platz, stehen die Zahlen weiter auseinander. */
+@media (min-width: 560px) {
+  .naehrwerte {
+    --nw-spalten: minmax(0, 1fr) 76px 68px 78px 12px;
+    --nw-abstand: 16px;
+    padding: 22px 26px 32px;
+  }
+}
+
+/* Was jede Mahlzeit beigetragen hat: je Mahlzeit eine Zeile, darunter die Tagessumme */
+.naehrwerte .werte { grid-template-columns: minmax(0, 1fr); }
+
+.naehrwerte .werte dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.naehrwerte .werte .leiser { white-space: nowrap; }
+
+.naehrwerte .werte .summe {
+  padding-top: 8px;
+  border-top: 1px solid var(--linie);
+}
+
+.naehrwerte .werte .summe dt {
+  color: var(--tinte);
+  font-weight: 700;
+}
+
+.naehrwerte .warnung { margin-top: 12px; }
+
+@media (hover: hover) {
+  .nw-kopf:hover .nw-titel { text-decoration: underline; }
+}
+
+/* ---------- Bereich "Lebensmittel" ---------- */
+.werkzeug {
+  margin-bottom: 12px;
+  padding: 0;
+}
+
+.suche {
+  position: relative;
+  display: block;
+  flex: 1 1 220px;
+}
+
+.suche svg {
+  position: absolute;
+  left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--tinte-2);
+  pointer-events: none;
+}
+
+.suche input[type="search"] {
+  padding-left: 46px;
+  border-radius: 999px;
+}
+
+.liste { padding: 6px 16px 6px 20px; }
+.liste .zeilen { margin-top: 0; }
+.liste .zeile:first-child { border-top: 0; }
+.liste .leer { padding: 14px 0; }
+
+/* ---------- Bereich "Einstellungen" ---------- */
+.einstellungen {
+  display: grid;
+  gap: 12px;
+  max-width: 680px;
+}
+
+.einstellung-wert {
+  margin-top: 4px;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.einstellung-text { margin-top: 8px; }
+
+.einstellung-summe {
+  margin-top: 16px;
+  font-weight: 700;
+}
+
+/* "Das passt." steht auch als Text da, die Farbe kommt nur dazu. */
+.einstellung-summe.passt { color: var(--akzent); }
+
+.formular-knoepfe { margin: 14px 0 6px; }
+
+.punkt {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 3px;
+  background: var(--farbe);
+}
+
+.zwei-knoepfe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.zwei-knoepfe .knopf { flex: 1 1 140px; }
+
+.version { padding: 4px 4px 0; }
+
+/* Der Schlüssel ist schon beim Einfügen verdeckt, wie ein Passwort. */
+.geheim { -webkit-text-security: disc; }
+
+/* ---------- Dezente Erinnerung an das Backup ---------- */
+.erinnerung {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+  padding: 0 4px;
+  color: var(--tinte-2);
+  font-size: 14px;
+}
+
+.erinnerung p { text-wrap: balance; }
+
+/* ---------- Beim ersten Öffnen ---------- */
+.mit-backup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-top: 18px;
+  color: var(--tinte-2);
+  font-size: 14px;
+}
+
+.schritte {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0 0;
+  padding: 0 0 0 22px;
+}
+
+.schritte li::marker { font-weight: 800; }
+
+/* ---------- Eingabefelder ---------- */
+.feld {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+label,
+legend {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.feld-titel {
+  margin-top: 20px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+input[type="text"],
+input[type="search"],
+input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 1.5px solid var(--rand);
+  border-radius: 14px;
+  background: var(--flaeche);
+  color: var(--tinte);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+input::placeholder {
+  color: var(--tinte-2);
+  font-weight: 500;
+  opacity: 1;
+}
+
+input:focus-visible {
+  border-color: var(--akzent);
+  outline-offset: 1px;
+}
+
+/* Ein Feld mit Fehler bekommt einen dickeren Rand, die Meldung steht darunter. */
+input[aria-invalid="true"] {
+  border: 2.5px solid var(--fehler);
+}
+
+.mit-einheit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.einheit {
+  flex: 0 0 auto;
+  min-width: 1.3em;
+  color: var(--tinte-2);
+  font-weight: 600;
+}
+
+.fehler {
+  color: var(--fehler);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.feldraster {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 14px;
+}
+
+.feldraster.zwei,
+.feldraster.drei { grid-template-columns: 1fr; }
+
+/* Auswahl als Reihe von Knöpfen. Der gewählte ist ausgefüllt und trägt einen Haken. */
+.auswahl { margin-top: 16px; }
+.auswahl legend { margin-bottom: 8px; }
+.auswahl .fehler { margin-top: 8px; }
+
+.pillen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pille {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  font-weight: 700;
+}
+
+.pille input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* Ein langer Name bricht im Knopf um. Einzeilig sieht der Knopf aus wie immer. */
+.pille span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 7px 16px;
+  border: 1.5px solid var(--rand);
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+}
+
+.pille input:checked + span::before { flex: 0 0 auto; }
+
+.pille input:checked + span {
+  border-color: var(--tinte);
+  background: var(--tinte);
+  color: var(--flaeche);
+}
+
+.pille input:checked + span::before {
+  content: "";
+  width: 5px;
+  height: 10px;
+  margin-top: -3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.pille input:focus-visible + span {
+  outline: 3px solid var(--akzent);
+  outline-offset: 2px;
+}
+
+/* ---------- Fenster (Eingaben und Nachfragen) ---------- */
+dialog {
+  --knopf-grund: var(--grund);
+  width: min(100% - 24px, 500px);
+  max-height: calc(100% - 24px);
+  padding: 0;
+  border: 0;
+  border-radius: 24px;
+  background: var(--flaeche);
+  color: var(--tinte);
+  box-shadow: var(--schwebe);
+  overflow: auto;
+}
+
+dialog::backdrop { background: var(--schleier); }
+
+dialog form { padding: 22px 20px 20px; }
+
+dialog h2 {
+  margin-bottom: 8px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+/* Lange Namen (etwa einer Mahlzeit) brechen in Fenstern und Meldungen um. */
+dialog h2,
+dialog p,
+dialog legend,
+.meldung {
+  overflow-wrap: anywhere;
+}
+
+.dialog-knoepfe {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.dialog-knoepfe .knopf { flex: 1; }
+
+form > .fehler { margin-top: 12px; }
+
+/* Lebensmittel hinzufügen: erst suchen, dann die Menge */
+.trefferliste {
+  display: grid;
+  max-height: min(42vh, 320px);
+  margin-top: 10px;
+  overflow: auto;
+}
+
+.treffer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 8px;
+  border: 0;
+  border-top: 1px solid var(--linie);
+  border-radius: 0;
+  background-color: transparent;
+  text-align: left;
+}
+
+.treffer:first-child { border-top: 0; }
+
+.treffer:focus-visible {
+  border-radius: 10px;
+  outline-offset: -3px;
+}
+
+.treffer-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.treffer-info {
+  flex: 0 0 auto;
+  color: var(--tinte-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.gewaehlt {
+  --knopf-grund: var(--flaeche);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 12px 12px 16px;
+  border-radius: 16px;
+  background: var(--grund);
+}
+
+.leiser {
+  color: var(--tinte-2);
+  font-weight: 500;
+}
+
+/* Fenster "Mahlzeiten bearbeiten": je Zeile der Name, die beiden Pfeile und das Entfernen */
+.mz-liste {
+  display: grid;
+  gap: 2px;
+  margin: 14px -8px 0;
+}
+
+.mz-zeile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: 16px;
+  transition: background-color 500ms ease;
+}
+
+/* Eine eben verschobene Mahlzeit leuchtet kurz auf, damit zu sehen ist, wo sie gelandet ist. */
+.mz-zeile.bewegt {
+  background-color: var(--akzent-spur);
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mz-zeile { transition: none; }
+}
+
+/* Der Name ist ein Knopf: Antippen benennt die Mahlzeit um. Das zeigt der kleine Stift. */
+.mz-name {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 4px 6px 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-weight: 700;
+  text-align: left;
+}
+
+.mz-name span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mz-name svg {
+  flex: 0 0 auto;
+  color: var(--tinte-2);
+}
+
+.mz-knoepfe {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 6px;
+}
+
+.mz-knoepfe .rund {
+  width: 40px;
+  height: 40px;
+}
+
+/* Am Handy bekommt ein sehr langer Name seine eigene Zeile, die Knöpfe stehen darunter. */
+@media (max-width: 479px) {
+  .mz-zeile.lang { flex-wrap: wrap; }
+
+  .mz-zeile.lang .mz-name { flex-basis: 100%; }
+
+  .mz-zeile.lang .mz-knoepfe { margin-left: auto; }
+}
+
+.mz-eine { margin-top: 8px; }
+
+.knopf.mz-neu,
+.knopf.hz-neu {
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* ---------- Nährwerte von einem Foto ablesen (Fenster "Neues Lebensmittel") ---------- */
+.foto { margin-top: 14px; }
+
+/* Die beiden Knöpfe stehen untereinander: So passt der lange Text auch am Handy in eine Zeile. */
+.foto-knoepfe {
+  display: grid;
+  gap: 8px;
+}
+
+.foto-knoepfe svg { flex: 0 0 auto; }
+
+/* Die Felder, über die das Gerät seine Kamera oder Fotoauswahl öffnet, sind selbst nicht zu sehen. */
+.datei-eingabe {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Was gerade mit dem Foto passiert */
+.foto-stand {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--grund);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.foto-stand.achtung {
+  background: var(--warn-grund);
+  color: var(--warn-tinte);
+}
+
+.foto-stand.schlecht {
+  color: var(--fehler);
+  font-weight: 700;
+}
+
+.foto-stand.laeuft {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.foto-stand.laeuft::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border: 2.5px solid var(--rand);
+  border-top-color: var(--akzent);
+  border-radius: 50%;
+  animation: drehen 0.9s linear infinite;
+}
+
+@keyframes drehen {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .foto-stand.laeuft::before { animation: none; }
+}
+
+/* Das Foto: Am Handy bleibt es oben stehen, während darunter die Werte durchlaufen. */
+.foto-bild {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  margin: 0;
+  padding: 12px 0 8px;
+  background: var(--flaeche);
+}
+
+/* Das Foto behält seine Form und wird nie breiter oder höher als sein Platz. */
+.foto-bild img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 34vh;
+  margin: 0 auto;
+  border-radius: 16px;
+}
+
+/* Ein Feld, das nach dem Foto angesehen werden soll: leer geblieben oder nur ungefähr bekannt */
+input.markiert {
+  border-color: var(--warn-tinte);
+  background: var(--warn-grund);
+}
+
+.foto-hinweis {
+  color: var(--warn-tinte);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.auswahl .foto-hinweis { margin-top: 8px; }
+
+.warnungen {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.warnung {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--warn-grund);
+  color: var(--warn-tinte);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Tippt man in ein Feld, rückt es unter das stehende Foto und nicht dahinter. */
+dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
+
+/* Hier steht, was zuletzt geändert wurde. Die Zeile ist immer da, damit nichts springt. */
+.mz-stand {
+  min-height: 1.45em;
+  margin-top: 12px;
+}
+
+.ef-hinweis { margin-top: 16px; }
+
+/* ---------- Unten: Bereiche und Plus-Knopf, in Reichweite des Daumens ---------- */
+.leiste {
+  position: fixed;
+  z-index: 5;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(100% - 24px, 520px);
+  transform: translateX(-50%);
+}
+
+.bereiche {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 6px;
+  border: 1px solid var(--linie);
+  border-radius: 999px;
+  background: var(--flaeche);
+  box-shadow: var(--schwebe);
+}
+
+.bereiche button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding: 7px 2px 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--tinte-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* Der gewählte Bereich ist hinterlegt und dunkler beschriftet. */
+.bereiche button[aria-current="page"] {
+  background: var(--grund);
+  color: var(--tinte);
+}
+
+.hinzu {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background-color: var(--akzent);
+  color: var(--akzent-tinte);
+  box-shadow: var(--schwebe);
+}
+
+/* ---------- Kurze Meldung unten ---------- */
+.meldung {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  width: max-content;
+  max-width: min(100% - 32px, 480px);
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: var(--tinte);
+  color: var(--grund);
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: var(--schwebe);
+  transform: translateX(-50%);
+}
+
+/* Eine Meldung über einen Fehler: andere Farbe und ein Ausrufezeichen davor */
+.meldung.schlecht {
+  background: var(--fehler-flaeche);
+  color: #ffffff;
+}
+
+.meldung.schlecht::before {
+  content: "!";
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 10px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: var(--fehler-flaeche);
+  font-weight: 800;
+}
+
+/* ---------- Handy und Tablet: wie eine App ---------- */
+@media (max-width: 899px) {
+  /* Geblättert wird nur nach oben und unten. Zur Seite lässt sich nichts schieben. */
+  html {
+    overflow-x: hidden;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .app { overflow-x: clip; }
+
+  /* Hinter Uhrzeit und Kamera-Aussparung läuft beim Blättern nichts durch. */
+  body::before {
+    content: "";
+    position: fixed;
+    z-index: 6;
+    inset: 0 0 auto;
+    height: var(--rand-oben);
+    background: var(--grund);
+  }
+
+  /* Die vier Bereiche: eine feste Leiste bis an den unteren Rand. Ihre Knöpfe enden über dem Strich. */
+  .leiste {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: block;
+    width: auto;
+    padding: 5px max(8px, var(--rand-rechts)) max(5px, var(--rand-unten)) max(8px, var(--rand-links));
+    border-top: 1px solid var(--linie);
+    background: var(--flaeche);
+    transform: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .bereiche {
+    gap: 4px;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .bereiche button {
+    min-height: 50px;
+    border-radius: 16px;
+  }
+
+  /* Der runde Plus-Knopf schwebt rechts über der Leiste. */
+  .hinzu {
+    position: absolute;
+    right: max(16px, var(--rand-rechts));
+    bottom: calc(100% + 14px);
+  }
+
+  .meldung { bottom: calc(var(--leiste) + var(--rand-unten) + 14px); }
+
+  body[data-seite="lebensmittel"] .meldung { bottom: calc(var(--leiste) + var(--rand-unten) + 86px); }
+
+  /* Fenster: Sie stehen immer in dem Teil des Bildschirms, den die Tastatur frei lässt. */
+  dialog {
+    --fenster-oben: calc(var(--sicht-oben) + max(12px, var(--rand-oben) + 6px));
+    --fenster-unten: calc(var(--sicht-unten) + max(12px, var(--rand-unten)));
+    top: var(--fenster-oben);
+    bottom: var(--fenster-unten);
+    max-height: calc(100% - var(--fenster-oben) - var(--fenster-unten));
+    overscroll-behavior: contain;
+    scroll-padding: 40px 0 92px;
+  }
+
+  dialog form { padding-bottom: 0; }
+
+  /* Die Knöpfe zum Speichern und Abbrechen bleiben unten im Fenster stehen, auch bei langem Inhalt. */
+  .dialog-knoepfe {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    margin: 18px -20px 0;
+    padding: 12px 20px 18px;
+    background: var(--flaeche);
+    box-shadow: 0 -10px 12px -6px var(--flaeche);
+  }
+
+  /* Solange die Tastatur offen ist: Das Foto macht Platz für das Feld, in das gerade getippt wird. */
+  .tastatur { --rand-unten: 0px; }
+
+  /* Auch ein Feld ganz unten auf der Seite lässt sich so über die Tastatur schieben. */
+  .tastatur .app { padding-bottom: calc(var(--sicht-unten) + 40px); }
+
+  .tastatur .foto-bild { position: static; }
+
+  .tastatur dialog.mit-foto { scroll-padding-top: 40px; }
+
+  .tastatur .formular-knoepfe {
+    position: sticky;
+    z-index: 2;
+    bottom: var(--sicht-unten);
+    padding: 10px 0;
+    background: var(--flaeche);
+    box-shadow: 0 -10px 12px -6px var(--flaeche);
+  }
+}
+
+/* ---------- Sehr schmale Handys: die Makros untereinander ---------- */
+@media (max-width: 359px) {
+  .app {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .drei {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .makro {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: baseline;
+    column-gap: 12px;
+  }
+
+  .makro-zahl { margin: 0; }
+
+  .makro .balken,
+  .makro-rest,
+  .makro-marke {
+    grid-column: 1 / -1;
+  }
+
+  .bereiche button { font-size: 10px; }
+
+  .hinzu {
+    width: 52px;
+    height: 52px;
+  }
+
+  /* Mahlzeiten bearbeiten: der Name in einer eigenen Zeile, die Knöpfe darunter */
+  .mz-zeile { flex-wrap: wrap; }
+
+  .mz-name { flex-basis: 100%; }
+
+  .mz-knoepfe { margin-left: auto; }
+}
+
+/* Ab hier passen die beiden Knöpfe neben die Überschrift "Mahlzeiten". */
+@media (min-width: 480px) {
+  .paar { flex: 0 0 auto; }
+}
+
+/* Breiter Bildschirm: Das Foto steht links neben den Werten, und das Fenster wird dafür breiter. */
+@media (min-width: 760px) {
+  dialog.mit-foto {
+    width: min(100% - 24px, 920px);
+    scroll-padding-top: 0;
+  }
+
+  dialog.mit-foto .foto-und-werte {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+
+  .foto-bild { padding: 14px 0 0; }
+
+  .foto-bild img { max-height: min(70vh, 640px); }
+}
+
+@media (min-width: 560px) {
+  .feldraster.zwei { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .feldraster.drei { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+  .dialog-knoepfe { justify-content: flex-end; }
+
+  .dialog-knoepfe .knopf {
+    flex: 0 0 auto;
+    min-width: 128px;
+  }
+}
+
+/* ---------- Breiter Bildschirm: links der Stand, rechts die Mahlzeiten ---------- */
+@media (min-width: 900px) {
+  .app {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "kopf leiste" "inhalt inhalt";
+    column-gap: 24px;
+    padding-bottom: 56px;
+    padding-left: max(32px, env(safe-area-inset-left));
+    padding-right: max(32px, env(safe-area-inset-right));
+  }
+
+  .kopf {
+    grid-area: kopf;
+    grid-template-columns: auto auto minmax(0, 1fr);
+    grid-template-areas: "titel wahl ." "datum wahl .";
+    column-gap: 24px;
+    padding: 28px 4px 24px;
+  }
+
+  .kopf h1 { font-size: 40px; }
+
+  main { grid-area: inhalt; }
+
+  .leiste {
+    grid-area: leiste;
+    position: static;
+    align-self: center;
+    width: auto;
+    transform: none;
+  }
+
+  .bereiche {
+    grid-template-columns: repeat(4, auto);
+    box-shadow: none;
+  }
+
+  .bereiche button {
+    flex-direction: row;
+    gap: 7px;
+    padding: 9px 15px 9px 12px;
+    font-size: 14px;
+  }
+
+  .hinzu { display: none; }
+
+  .knopf.nur-breit { display: inline-flex; }
+
+  .tag {
+    display: grid;
+    grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+    align-items: start;
+    gap: 24px;
+  }
+
+  .mahlzeiten { margin-top: 0; }
+
+  .reihe { min-height: 44px; }
+
+  .mahlzeit { padding: 18px 18px 18px 22px; }
+
+  .liste { padding: 8px 18px 8px 22px; }
+
+  .zeilenkopf { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto) 12px; }
+
+  .meldung { bottom: 28px; }
+}
+
+/* Ein eher schmales Fenster am Rechner: Alles in der oberen Zeile rückt etwas zusammen, damit neben den
+   vier Bereichen genug Platz für die Überschrift bleibt. */
+@media (min-width: 900px) and (max-width: 1183px) {
+  .kopf { column-gap: 14px; }
+
+  .kopf h1 { font-size: 34px; }
+
+  .bereiche button {
+    gap: 5px;
+    padding: 9px 9px 9px 7px;
+    font-size: 13.5px;
+  }
+
+  .bereiche svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* Ist das Fenster hoch genug, bleibt der Stand links stehen, während rechts geblättert wird. */
+@media (min-width: 900px) and (min-height: 760px) {
+  .spalte {
+    position: sticky;
+    top: 24px;
+  }
+}

@@ -1,0 +1,696 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- Schutzregel: Die App lädt nur eigene Dateien. Die einzige fremde Adresse, mit der sie sprechen
+       darf, ist Claude (für die Foto-Erkennung). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.anthropic.com; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#efefec" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)">
+  <title>Ernährungsplan</title>
+  <link rel="icon" href="symbol.ico">
+
+  <!-- iPhone: Über das Symbol auf dem Home-Bildschirm öffnet sich die App im Vollbild, ohne Safari-Leisten.
+       Ältere iOS-Versionen brauchen die Angaben mit "apple", neuere lesen
+       die Datei "ernaehrung.webmanifest". Die Farbe der Statusleiste kommt aus "theme-color" oben. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Ernährung">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="ernaehrung.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="symbol-180.png">
+
+  <!-- Das Bild, das beim Start kurz zu sehen ist: eines je iPhone-Größe, hell und dunkel -->
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1320x2868-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1320x2868-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1206x2622-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1206x2622-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1260x2736-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1260x2736-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1290x2796-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1290x2796-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1179x2556-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1179x2556-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1284x2778-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1284x2778-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1170x2532-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1170x2532-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1125x2436-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1125x2436-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1242x2688-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1242x2688-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/828x1792-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/828x1792-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1242x2208-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" href="start/1242x2208-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/750x1334-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/750x1334-dunkel.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: light) and (device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/640x1136-hell.png">
+  <link rel="apple-touch-startup-image" media="(prefers-color-scheme: dark) and (device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" href="start/640x1136-dunkel.png">
+
+  <link rel="preload" href="schrift/manrope.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="stil.css">
+</head>
+<body>
+
+  <div class="app">
+
+    <!-- Oben: Überschrift, Datum und die Knöpfe zum Blättern -->
+    <header class="kopf">
+      <h1 id="seiten-titel">Ernährungsplan</h1>
+      <div class="tagwahl" id="tagwahl" hidden>
+        <button type="button" class="rund" id="tag-zurueck" aria-label="Einen Tag zurück">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14.5 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" class="rund" id="tag-vor" aria-label="Einen Tag weiter">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9.5 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+      <div class="datumszeile" id="datumszeile" hidden>
+        <!-- Am Rechner öffnet der Knopf den Kalender. Am Handy liegt das Datumsfeld unsichtbar genau über
+             dem Knopf, weil Safari den Kalender nur öffnet, wenn der Finger das Feld selbst trifft. -->
+        <div class="datumswahl" id="datumswahl">
+          <button type="button" class="datum" id="datum-knopf">
+            <span id="datum-text"></span>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <span class="nur-vorlesen">Anderes Datum auswählen</span>
+          </button>
+          <input type="date" class="datum-eingabe" id="datum-wahl" aria-label="Datum auswählen" tabindex="-1" aria-hidden="true">
+        </div>
+        <button type="button" class="knopf klein" id="tag-heute" hidden>Heute</button>
+      </div>
+    </header>
+
+    <!-- Die vier Bereiche: am Handy als feste Leiste unten, am Rechner oben rechts. Der runde Plus-Knopf
+         gehört zum Bereich "Lebensmittel" und legt am Handy ein neues Lebensmittel an. -->
+    <div class="leiste">
+      <nav class="bereiche" aria-label="Bereiche">
+        <button type="button" id="reiter-tag">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>Tag</span>
+        </button>
+        <button type="button" id="reiter-naehrwerte">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 18.5v-4.5M12 18.5V6M18 18.5v-8.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>
+          <span>Nährwerte</span>
+        </button>
+        <button type="button" id="reiter-lebensmittel">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <span>Lebensmittel</span>
+        </button>
+        <button type="button" id="reiter-einstellungen">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 8h8M17 8h2M5 16h2M11 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span>Einstellungen</span>
+        </button>
+      </nav>
+      <button type="button" class="hinzu" id="plus" aria-label="Neues Lebensmittel" hidden>
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <main>
+
+      <!-- Bereich "Tag": Stand des Tages und die Mahlzeiten -->
+      <section id="seite-tag" hidden>
+        <!-- Erscheint nur, wenn das letzte Backup älter als 7 Tage ist. -->
+        <div class="erinnerung" id="erinnerung" hidden>
+          <p id="erinnerung-text"></p>
+          <button type="button" class="knopf klein" id="erinnerung-speichern">Backup speichern</button>
+        </div>
+        <div class="tag">
+          <div class="spalte">
+            <section class="tafel kalorien" aria-labelledby="titel-kalorien">
+              <header class="tafelkopf">
+                <h2 id="titel-kalorien">Kalorien</h2>
+                <button type="button" class="knopf klein" id="ziel-aendern">Ziel ändern</button>
+              </header>
+              <div id="kalorienziel"></div>
+            </section>
+
+            <section class="tafel makros" aria-labelledby="titel-makros">
+              <h2 id="titel-makros">Makros</h2>
+              <div id="makros"></div>
+              <div class="tagessumme" id="tagessumme"></div>
+            </section>
+          </div>
+
+          <section class="mahlzeiten" aria-labelledby="titel-mahlzeiten">
+            <!-- Lebensmittel kommen über das Plus bei der jeweiligen Mahlzeit dazu. -->
+            <header class="reihe">
+              <h2 id="titel-mahlzeiten">Mahlzeiten</h2>
+              <div class="paar">
+                <button type="button" class="knopf" id="tag-kopieren">Tag kopieren</button>
+                <button type="button" class="knopf" id="mahlzeiten-bearbeiten">Bearbeiten</button>
+              </div>
+            </header>
+            <div class="stapel" id="mahlzeiten"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- Bereich "Nährwerte": derselbe Tag als Tabelle, je Nährwert eine Zeile. Antippen zeigt, was jede Mahlzeit beigetragen hat. -->
+      <section id="seite-naehrwerte" hidden>
+        <section class="tafel naehrwerte" aria-labelledby="titel-naehrwerte">
+          <h2 class="nur-vorlesen" id="titel-naehrwerte">Nährwerte</h2>
+          <div id="nw-tag"></div>
+        </section>
+      </section>
+
+      <!-- Bereich "Lebensmittel": die eigene Liste -->
+      <section id="seite-lebensmittel" hidden>
+        <div class="reihe werkzeug">
+          <label class="suche">
+            <span class="nur-vorlesen">Lebensmittel suchen</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input type="search" id="lm-suche" placeholder="Lebensmittel suchen" autocomplete="off">
+          </label>
+          <button type="button" class="knopf haupt nur-breit" id="lm-neu">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+            Neues Lebensmittel
+          </button>
+        </div>
+        <div class="tafel liste" id="lm-liste"></div>
+      </section>
+
+      <!-- Bereich "Einstellungen": Kalorienziel, Verteilung auf die Makros, Tageswerte, Backup und Schlüssel -->
+      <section id="seite-einstellungen" hidden>
+        <div class="einstellungen">
+          <section class="tafel" aria-labelledby="es-titel-ziel">
+            <header class="tafelkopf">
+              <h2 id="es-titel-ziel">Kalorienziel</h2>
+              <button type="button" class="knopf klein" id="es-ziel-aendern">Ziel ändern</button>
+            </header>
+            <p class="einstellung-wert" id="es-ziel"></p>
+          </section>
+
+          <section class="tafel" aria-labelledby="es-titel-makros">
+            <h2 id="es-titel-makros">Makro-Ziele</h2>
+            <p class="hinweis einstellung-text">So verteilen sich die Kalorien deines Ziels auf Kohlenhydrate, Eiweiß und Fett. Zusammen müssen es genau 100 % sein. Standard sind 50, 30 und 20 %.</p>
+            <form id="ma-formular" novalidate>
+              <div class="feldraster drei">
+                <div class="feld">
+                  <label for="ma-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</label>
+                  <div class="mit-einheit">
+                    <input type="text" inputmode="numeric" id="ma-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="ma-gramm-kohlenhydrate ma-fehler-kohlenhydrate">
+                    <span class="einheit">%</span>
+                  </div>
+                  <p class="hinweis" id="ma-gramm-kohlenhydrate"></p>
+                  <p class="fehler" id="ma-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
+                </div>
+                <div class="feld">
+                  <label for="ma-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</label>
+                  <div class="mit-einheit">
+                    <input type="text" inputmode="numeric" id="ma-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="ma-gramm-eiweiss ma-fehler-eiweiss">
+                    <span class="einheit">%</span>
+                  </div>
+                  <p class="hinweis" id="ma-gramm-eiweiss"></p>
+                  <p class="fehler" id="ma-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
+                </div>
+                <div class="feld">
+                  <label for="ma-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</label>
+                  <div class="mit-einheit">
+                    <input type="text" inputmode="numeric" id="ma-fett" name="fett" autocomplete="off" aria-describedby="ma-gramm-fett ma-fehler-fett">
+                    <span class="einheit">%</span>
+                  </div>
+                  <p class="hinweis" id="ma-gramm-fett"></p>
+                  <p class="fehler" id="ma-fehler-fett" data-fehler="fett" hidden></p>
+                </div>
+              </div>
+              <p class="hinweis einstellung-text" id="ma-ohne-ziel" hidden>Sobald du ein Kalorienziel eingegeben hast, steht bei jedem Wert auch das Ziel in Gramm.</p>
+              <p class="einstellung-summe" id="ma-summe" aria-live="polite"></p>
+              <p class="fehler" data-fehler="summe" hidden></p>
+              <p class="fehler" data-fehler="allgemein" hidden></p>
+              <div class="formular-knoepfe">
+                <button type="submit" class="knopf haupt" id="ma-speichern">Speichern</button>
+              </div>
+            </form>
+            <p class="hinweis einstellung-text">Eine Änderung gilt ab heute. Frühere Tage behalten ihre Ziele. Die gegessenen Kalorien zählt die App weiter aus den kcal-Werten der Lebensmittel und nicht aus den Makros. Kleine Abweichungen sind deshalb normal.</p>
+          </section>
+
+          <section class="tafel" aria-labelledby="es-titel-grenzen">
+            <h2 id="es-titel-grenzen">Zucker und Ballaststoffe</h2>
+            <p class="hinweis einstellung-text">Ein voller Balken unter „Nährwerte“ entspricht genau dem Wert, den du hier einträgst. Beide Werte hängen nicht vom Kalorienziel ab.</p>
+            <form id="gr-formular" novalidate>
+              <div class="feldraster zwei">
+                <div class="feld">
+                  <label for="gr-zucker"><span class="punkt zucker" aria-hidden="true"></span>Zucker pro Tag (maximal)</label>
+                  <div class="mit-einheit">
+                    <input type="text" inputmode="numeric" id="gr-zucker" name="zucker" autocomplete="off" aria-describedby="gr-tipp-zucker gr-fehler-zucker">
+                    <span class="einheit">g</span>
+                  </div>
+                  <p class="hinweis" id="gr-tipp-zucker">voreingestellt sind 90 g</p>
+                  <p class="fehler" id="gr-fehler-zucker" data-fehler="zucker" hidden></p>
+                </div>
+                <div class="feld">
+                  <label for="gr-ballaststoffe"><span class="punkt ballaststoffe" aria-hidden="true"></span>Ballaststoffe pro Tag</label>
+                  <div class="mit-einheit">
+                    <input type="text" inputmode="numeric" id="gr-ballaststoffe" name="ballaststoffe" autocomplete="off" aria-describedby="gr-tipp-ballaststoffe gr-fehler-ballaststoffe">
+                    <span class="einheit">g</span>
+                  </div>
+                  <p class="hinweis" id="gr-tipp-ballaststoffe">voreingestellt sind 30 g</p>
+                  <p class="fehler" id="gr-fehler-ballaststoffe" data-fehler="ballaststoffe" hidden></p>
+                </div>
+              </div>
+              <p class="fehler" data-fehler="allgemein" hidden></p>
+              <div class="formular-knoepfe">
+                <button type="submit" class="knopf haupt">Speichern</button>
+              </div>
+            </form>
+            <p class="hinweis einstellung-text">Eine Änderung gilt ab heute. Frühere Tage behalten, was damals galt.</p>
+          </section>
+
+          <section class="tafel" aria-labelledby="es-titel-backup">
+            <h2 id="es-titel-backup">Backup</h2>
+            <p class="hinweis einstellung-text">Deine Daten liegen nur auf diesem Gerät. Ein Backup ist eine Datei mit allen Lebensmitteln, Einträgen, Mahlzeiten und Zielen. Leg sie zum Beispiel in iCloud Drive ab. Dein Schlüssel ist nicht darin.</p>
+            <p class="einstellung-summe" id="bk-stand"></p>
+            <p class="fehler" id="bk-fehler" role="alert" hidden></p>
+            <div class="formular-knoepfe zwei-knoepfe">
+              <button type="button" class="knopf haupt" id="bk-speichern">Backup speichern</button>
+              <button type="button" class="knopf" id="bk-laden">Backup laden</button>
+            </div>
+            <input type="file" class="datei-eingabe" id="bk-datei" accept=".json,.txt,application/json,text/plain" tabindex="-1" aria-hidden="true">
+            <p class="hinweis" id="bk-dauerhaft"></p>
+          </section>
+
+          <section class="tafel" aria-labelledby="es-titel-schluessel">
+            <h2 id="es-titel-schluessel">Foto-Erkennung</h2>
+            <p class="hinweis einstellung-text">Fotos von Nährwerttabellen liest Claude von der Firma Anthropic. Dafür brauchst du einen eigenen Schlüssel von platform.claude.com. Er bleibt auf diesem Gerät und geht nur an Anthropic.</p>
+            <!-- Ein Schlüssel ist gespeichert: Zu sehen sind nur seine letzten vier Zeichen. -->
+            <div id="sl-da" hidden>
+              <p class="einstellung-summe" id="sl-verdeckt"></p>
+              <div class="formular-knoepfe">
+                <button type="button" class="knopf" id="sl-loeschen">Schlüssel löschen</button>
+              </div>
+            </div>
+            <form id="sl-formular" autocomplete="off" novalidate hidden>
+              <div class="feld">
+                <label for="sl-schluessel">Schlüssel</label>
+                <!-- Kein Passwortfeld: Sonst würde das iPhone anbieten, den Schlüssel in der iCloud zu speichern. -->
+                <input type="text" class="geheim" id="sl-schluessel" name="schluessel" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="sl-fehler">
+                <p class="fehler" id="sl-fehler" data-fehler="schluessel" hidden></p>
+              </div>
+              <p class="fehler" data-fehler="allgemein" hidden></p>
+              <div class="formular-knoepfe">
+                <button type="submit" class="knopf haupt">Speichern</button>
+              </div>
+            </form>
+          </section>
+
+          <p class="hinweis version" id="es-version"></p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Fenster: Lebensmittel zu einer Mahlzeit hinzufügen -->
+  <dialog id="dialog-hinzufuegen" aria-labelledby="hz-titel">
+    <form id="hz-formular" novalidate>
+      <h2 id="hz-titel">Lebensmittel hinzufügen</h2>
+      <!-- Erscheint nur, wenn seit dem Öffnen dieses Fensters ein neuer Tag begonnen hat. -->
+      <p class="hinweis" id="hz-tag" hidden></p>
+
+      <!-- Zur Auswahl stehen die eigenen Mahlzeiten. Die Mahlzeit, bei der das Plus
+           angetippt wurde, ist schon gewählt. -->
+      <fieldset class="auswahl">
+        <legend>Mahlzeit</legend>
+        <div class="pillen" id="hz-mahlzeiten"></div>
+        <p class="fehler" data-fehler="mahlzeit" hidden></p>
+      </fieldset>
+
+      <div id="hz-schritt-suche" class="schritt">
+        <div class="feld">
+          <label for="hz-suche">Lebensmittel suchen</label>
+          <input type="search" id="hz-suche" autocomplete="off">
+        </div>
+        <div class="trefferliste" id="hz-treffer"></div>
+        <!-- Fehlt das Lebensmittel noch, lässt es sich gleich hier anlegen. Danach geht es mit der Menge weiter. -->
+        <button type="button" class="knopf hz-neu" id="hz-neu">
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+          Neues Lebensmittel
+        </button>
+      </div>
+
+      <div id="hz-schritt-menge" class="schritt" hidden>
+        <p class="gewaehlt">
+          <span><strong id="hz-name"></strong> <span class="leiser" id="hz-basis"></span></span>
+          <button type="button" class="knopf klein" id="hz-anderes">Anderes wählen</button>
+        </p>
+        <div class="feld">
+          <label for="hz-menge" id="hz-menge-titel">Menge</label>
+          <div class="mit-einheit">
+            <input type="text" inputmode="decimal" id="hz-menge" name="menge" autocomplete="off" aria-describedby="hz-fehler-menge">
+            <span class="einheit" id="hz-einheit">g</span>
+          </div>
+          <p class="fehler" id="hz-fehler-menge" data-fehler="menge" hidden></p>
+        </div>
+      </div>
+
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt" id="hz-speichern" hidden>Hinzufügen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Lebensmittel anlegen oder bearbeiten. Es steht in der Seite hinter dem Fenster
+       "Lebensmittel hinzufügen", weil es auch von dort aus geöffnet wird und dann darüber liegt. -->
+  <dialog id="dialog-lebensmittel" aria-labelledby="lm-dialog-titel">
+    <form id="lm-formular" novalidate>
+      <h2 id="lm-dialog-titel">Neues Lebensmittel</h2>
+      <p class="hinweis" id="lm-hinweis-aendern" hidden>Änderungen gelten nur für neue Einträge. Schon eingetragene Tage bleiben, wie sie sind.</p>
+
+      <!-- Nur beim Anlegen: die Nährwerte von einem Foto der Verpackung ablesen lassen.
+           Am Handy öffnet der erste Knopf die Kamera. Das Foto wird nirgends gespeichert. -->
+      <div class="foto" id="lm-foto" hidden>
+        <div class="foto-knoepfe">
+          <button type="button" class="knopf" id="lm-foto-kamera">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4.5 8.5h2.9l1.4-2h6.4l1.4 2h2.9v10h-15z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.3" r="2.9" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+            Nährwerte fotografieren
+          </button>
+          <button type="button" class="knopf" id="lm-foto-wahl">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="4" y="5.5" width="16" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.8 15.6l4.2-3.9 3.4 3 2.6-2.1 4.2 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Foto auswählen
+          </button>
+        </div>
+        <input type="file" class="datei-eingabe" id="lm-datei-kamera" accept="image/*" capture="environment" tabindex="-1" aria-hidden="true">
+        <input type="file" class="datei-eingabe" id="lm-datei-wahl" accept="image/*" tabindex="-1" aria-hidden="true">
+        <p class="foto-stand" id="lm-foto-stand" role="status" aria-live="polite" hidden></p>
+      </div>
+
+      <!-- Nach einem Foto steht es neben den Werten (am Handy darüber), damit sich beides vergleichen lässt. -->
+      <div class="foto-und-werte" id="lm-inhalt">
+        <figure class="foto-bild" id="lm-foto-bild" hidden>
+          <img id="lm-foto-ansicht" alt="Dein Foto der Nährwerttabelle">
+        </figure>
+
+        <div class="eingaben">
+          <div class="feld">
+            <label for="lm-name">Name</label>
+            <input type="text" id="lm-name" name="name" maxlength="80" autocomplete="off" aria-describedby="lm-fehler-name">
+            <p class="fehler" id="lm-fehler-name" data-fehler="name" hidden></p>
+          </div>
+
+          <fieldset class="auswahl">
+            <legend>Die Werte gelten</legend>
+            <div class="pillen">
+              <label class="pille"><input type="radio" name="basis" value="100g" checked><span>pro 100 g</span></label>
+              <label class="pille"><input type="radio" name="basis" value="100ml"><span>pro 100 ml</span></label>
+              <label class="pille"><input type="radio" name="basis" value="stueck"><span>pro Stück</span></label>
+            </div>
+            <p class="foto-hinweis" id="lm-foto-basis" hidden></p>
+            <p class="fehler" data-fehler="basis" hidden></p>
+          </fieldset>
+
+          <h3 class="feld-titel" id="lm-werte-titel">Nährwerte pro 100 g</h3>
+          <!-- Hier steht, wenn die Werte vom Foto nicht zusammenpassen. -->
+          <div class="warnungen" id="lm-warnungen" role="status" aria-live="polite" hidden></div>
+          <div class="feldraster">
+            <div class="feld">
+              <label for="lm-kcal">kcal</label>
+              <input type="text" inputmode="decimal" id="lm-kcal" name="kcal" autocomplete="off" aria-describedby="lm-foto-kcal lm-fehler-kcal">
+              <p class="foto-hinweis" id="lm-foto-kcal" data-foto-hinweis="kcal" hidden></p>
+              <p class="fehler" id="lm-fehler-kcal" data-fehler="kcal" hidden></p>
+            </div>
+            <div class="feld">
+              <label for="lm-eiweiss">Eiweiß</label>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="lm-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="lm-foto-eiweiss lm-fehler-eiweiss">
+                <span class="einheit">g</span>
+              </div>
+              <p class="foto-hinweis" id="lm-foto-eiweiss" data-foto-hinweis="eiweiss" hidden></p>
+              <p class="fehler" id="lm-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
+            </div>
+            <div class="feld">
+              <label for="lm-kohlenhydrate">Kohlenhydrate</label>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="lm-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="lm-foto-kohlenhydrate lm-fehler-kohlenhydrate">
+                <span class="einheit">g</span>
+              </div>
+              <p class="foto-hinweis" id="lm-foto-kohlenhydrate" data-foto-hinweis="kohlenhydrate" hidden></p>
+              <p class="fehler" id="lm-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
+            </div>
+            <div class="feld">
+              <label for="lm-zucker">Zucker</label>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="lm-zucker" name="zucker" autocomplete="off" aria-describedby="lm-tipp-zucker lm-foto-zucker lm-fehler-zucker">
+                <span class="einheit">g</span>
+              </div>
+              <p class="hinweis" id="lm-tipp-zucker">darf leer bleiben</p>
+              <p class="foto-hinweis" id="lm-foto-zucker" data-foto-hinweis="zucker" hidden></p>
+              <p class="fehler" id="lm-fehler-zucker" data-fehler="zucker" hidden></p>
+            </div>
+            <div class="feld">
+              <label for="lm-fett">Fett</label>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="lm-fett" name="fett" autocomplete="off" aria-describedby="lm-foto-fett lm-fehler-fett">
+                <span class="einheit">g</span>
+              </div>
+              <p class="foto-hinweis" id="lm-foto-fett" data-foto-hinweis="fett" hidden></p>
+              <p class="fehler" id="lm-fehler-fett" data-fehler="fett" hidden></p>
+            </div>
+            <div class="feld">
+              <label for="lm-ballaststoffe">Ballaststoffe</label>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="lm-ballaststoffe" name="ballaststoffe" autocomplete="off" aria-describedby="lm-tipp-ballaststoffe lm-foto-ballaststoffe lm-fehler-ballaststoffe">
+                <span class="einheit">g</span>
+              </div>
+              <p class="hinweis" id="lm-tipp-ballaststoffe">darf leer bleiben</p>
+              <p class="foto-hinweis" id="lm-foto-ballaststoffe" data-foto-hinweis="ballaststoffe" hidden></p>
+              <p class="fehler" id="lm-fehler-ballaststoffe" data-fehler="ballaststoffe" hidden></p>
+            </div>
+          </div>
+          <p class="hinweis einstellung-text">Leer heißt „unbekannt“, nicht 0. Zahlen kannst du mit Komma schreiben, zum Beispiel 12,5.</p>
+        </div>
+      </div>
+
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Menge eines Eintrags ändern -->
+  <dialog id="dialog-menge" aria-labelledby="mg-titel">
+    <form id="mg-formular" novalidate>
+      <h2 id="mg-titel">Menge ändern</h2>
+      <p><strong id="mg-name"></strong></p>
+      <div class="feld">
+        <label for="mg-menge" id="mg-menge-titel">Menge</label>
+        <div class="mit-einheit">
+          <input type="text" inputmode="decimal" id="mg-menge" name="menge" autocomplete="off" aria-describedby="mg-fehler-menge">
+          <span class="einheit" id="mg-einheit">g</span>
+        </div>
+        <p class="fehler" id="mg-fehler-menge" data-fehler="menge" hidden></p>
+      </div>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Kalorienziel eingeben oder ändern -->
+  <dialog id="dialog-ziel" aria-labelledby="zl-titel">
+    <form id="zl-formular" novalidate>
+      <h2 id="zl-titel">Kalorienziel</h2>
+      <p class="hinweis" id="zl-text"></p>
+      <div class="feld">
+        <label for="zl-kcal">Tägliches Kalorienziel</label>
+        <div class="mit-einheit">
+          <input type="text" inputmode="numeric" id="zl-kcal" name="kcal" autocomplete="off" aria-describedby="zl-fehler-kcal">
+          <span class="einheit">kcal</span>
+        </div>
+        <p class="fehler" id="zl-fehler-kcal" data-fehler="kcal" hidden></p>
+      </div>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Tag kopieren -->
+  <dialog id="dialog-kopieren" aria-labelledby="kp-titel">
+    <form id="kp-formular" novalidate>
+      <h2 id="kp-titel">Tag kopieren</h2>
+      <p id="kp-text"></p>
+      <div class="feld">
+        <label for="kp-ziel">Kopieren auf diesen Tag</label>
+        <input type="date" id="kp-ziel" name="ziel" aria-describedby="kp-fehler-ziel">
+        <p class="fehler" id="kp-fehler-ziel" data-fehler="ziel" hidden></p>
+      </div>
+      <!-- Enthält der Tag eine entfernte Mahlzeit, steht hier die Frage, wohin ihre Einträge sollen. -->
+      <div id="kp-wohin"></div>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Kopieren</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: die eigenen Mahlzeiten bearbeiten -->
+  <dialog id="dialog-mahlzeiten" aria-labelledby="mz-titel">
+    <form id="mz-formular" novalidate>
+      <h2 id="mz-titel">Mahlzeiten bearbeiten</h2>
+      <p class="hinweis">Die Mahlzeiten gelten für alle Tage. Jede Änderung wird sofort gespeichert.</p>
+      <ul class="mz-liste" id="mz-liste"></ul>
+      <p class="hinweis mz-eine" id="mz-eine" hidden>Mindestens eine Mahlzeit muss bleiben.</p>
+      <button type="button" class="knopf mz-neu" id="mz-neu">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+        Mahlzeit hinzufügen
+      </button>
+      <p class="hinweis mz-stand" id="mz-stand" role="status" aria-live="polite"></p>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf haupt" data-schliessen>Fertig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Name einer Mahlzeit (neu anlegen oder umbenennen) -->
+  <dialog id="dialog-name" aria-labelledby="nm-titel">
+    <form id="nm-formular" novalidate>
+      <h2 id="nm-titel">Mahlzeit umbenennen</h2>
+      <p class="hinweis" id="nm-text"></p>
+      <div class="feld">
+        <label for="nm-name">Name</label>
+        <input type="text" id="nm-name" name="name" maxlength="40" autocomplete="off" enterkeyhint="done" aria-describedby="nm-fehler-name">
+        <p class="fehler" id="nm-fehler-name" data-fehler="name" hidden></p>
+      </div>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Mahlzeit entfernen, in der ab heute noch etwas eingetragen ist -->
+  <dialog id="dialog-entfernen" aria-labelledby="ef-titel">
+    <form id="ef-formular" novalidate>
+      <h2 id="ef-titel">Mahlzeit entfernen</h2>
+      <p id="ef-text"></p>
+      <fieldset class="auswahl">
+        <legend id="ef-frage">Was soll mit diesen Einträgen passieren?</legend>
+        <div class="pillen">
+          <label class="pille"><input type="radio" name="eintraege" value="verschieben"><span>In eine andere Mahlzeit verschieben</span></label>
+          <label class="pille"><input type="radio" name="eintraege" value="loeschen"><span>Löschen</span></label>
+        </div>
+        <p class="fehler" data-fehler="eintraege" hidden></p>
+      </fieldset>
+      <fieldset class="auswahl" id="ef-wohin" hidden>
+        <legend>In welche Mahlzeit?</legend>
+        <div class="pillen" id="ef-ziele"></div>
+        <p class="fehler" data-fehler="ziel" hidden></p>
+      </fieldset>
+      <p class="hinweis ef-hinweis" id="ef-hinweis"></p>
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Entfernen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster beim allerersten Öffnen: Kalorienziel und Verteilung -->
+  <dialog id="dialog-start" data-ohne-entwurf aria-labelledby="st-titel">
+    <form id="st-formular" novalidate>
+      <h2 id="st-titel">Willkommen</h2>
+      <p class="hinweis">Zwei Angaben, dann geht es los. Beides kannst du später unter „Einstellungen“ ändern.</p>
+      <div class="feld">
+        <label for="st-kcal">Tägliches Kalorienziel</label>
+        <div class="mit-einheit">
+          <input type="text" inputmode="numeric" id="st-kcal" name="kcal" autocomplete="off" placeholder="zum Beispiel 2000" aria-describedby="st-fehler-kcal">
+          <span class="einheit">kcal</span>
+        </div>
+        <p class="fehler" id="st-fehler-kcal" data-fehler="kcal" hidden></p>
+      </div>
+      <fieldset class="auswahl">
+        <legend>So verteilen sich die Kalorien</legend>
+        <div class="feldraster drei">
+          <div class="feld">
+            <label for="st-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</label>
+            <div class="mit-einheit">
+              <input type="text" inputmode="numeric" id="st-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="st-gramm-kohlenhydrate st-fehler-kohlenhydrate">
+              <span class="einheit">%</span>
+            </div>
+            <p class="hinweis" id="st-gramm-kohlenhydrate"></p>
+            <p class="fehler" id="st-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
+          </div>
+          <div class="feld">
+            <label for="st-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</label>
+            <div class="mit-einheit">
+              <input type="text" inputmode="numeric" id="st-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="st-gramm-eiweiss st-fehler-eiweiss">
+              <span class="einheit">%</span>
+            </div>
+            <p class="hinweis" id="st-gramm-eiweiss"></p>
+            <p class="fehler" id="st-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
+          </div>
+          <div class="feld">
+            <label for="st-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</label>
+            <div class="mit-einheit">
+              <input type="text" inputmode="numeric" id="st-fett" name="fett" autocomplete="off" aria-describedby="st-gramm-fett st-fehler-fett">
+              <span class="einheit">%</span>
+            </div>
+            <p class="hinweis" id="st-gramm-fett"></p>
+            <p class="fehler" id="st-fehler-fett" data-fehler="fett" hidden></p>
+          </div>
+        </div>
+        <p class="einstellung-summe" id="st-summe" aria-live="polite"></p>
+        <p class="fehler" data-fehler="summe" hidden></p>
+      </fieldset>
+      <p class="mit-backup">Du hast schon ein Backup? <button type="button" class="knopf klein" id="st-backup">Backup laden</button></p>
+      <input type="file" class="datei-eingabe" id="st-datei" accept=".json,.txt,application/json,text/plain" tabindex="-1" aria-hidden="true">
+      <p class="fehler" data-fehler="allgemein" hidden></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" id="st-spaeter">Später</button>
+        <button type="submit" class="knopf haupt" id="st-speichern">Los geht’s</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster: Sicherheitsfrage -->
+  <dialog id="dialog-frage" aria-labelledby="fr-titel" aria-describedby="fr-text">
+    <form id="fr-formular" novalidate>
+      <h2 id="fr-titel"></h2>
+      <p id="fr-text"></p>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" id="fr-nein">Abbrechen</button>
+        <button type="submit" class="knopf haupt" id="fr-ja">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fenster nur in Safari auf dem iPhone: so kommt die App auf den Home-Bildschirm -->
+  <dialog id="dialog-installieren" data-ohne-entwurf aria-labelledby="in-titel">
+    <form novalidate>
+      <h2 id="in-titel">Leg die App auf deinen Home-Bildschirm</h2>
+      <p>Nur dort behält sie deine Daten dauerhaft. Was du hier in Safari einträgst, ist dort nicht zu sehen.</p>
+      <ol class="schritte">
+        <li>Tippe auf den Teilen-Knopf: ein Viereck mit einem Pfeil nach oben. Siehst du ihn nicht, tippe zuerst auf die drei Punkte.</li>
+        <li>Wähle „Zum Home-Bildschirm“. Steht es nicht gleich da, scroll nach unten oder tippe auf „Mehr“.</li>
+        <li>Lass „Als Web-App öffnen“ eingeschaltet und tippe auf „Hinzufügen“.</li>
+        <li>Öffne die App ab jetzt immer über das neue Symbol.</li>
+      </ol>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Nur ansehen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="meldung" id="meldung" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

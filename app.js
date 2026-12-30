@@ -1,0 +1,2945 @@
+/*
+ * Ernährungsplan – Bedienung der Oberfläche.
+ *
+ * Hier wird nichts gerechnet und nichts geprüft. Eingaben gehen als Text an anfragen.js,
+ * und angezeigt wird, was von dort zurückkommt. Alles läuft auf diesem Gerät.
+ */
+
+import { anfrage } from "./anfragen.js";
+
+// ---------------------------------------------------------------------------
+// Kleine Helfer
+// ---------------------------------------------------------------------------
+
+const $ = (id) => document.getElementById(id);
+
+const AM_IPHONE =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+// Wurde die App über das Symbol auf dem Home-Bildschirm geöffnet, also im Vollbild?
+const ALS_APP = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
+// Wird dieses Gerät mit dem Finger bedient, also kein Rechner mit Maus?
+const MIT_FINGER = navigator.standalone === true || window.matchMedia("(pointer: coarse)").matches;
+
+/** Merkt sich etwas auf diesem Gerät. Erlaubt der Browser das nicht, geht es ohne. */
+const merkzettel = {
+  lesen(speicher, name) {
+    try {
+      return JSON.parse(window[speicher].getItem(name) || "null");
+    } catch (fehler) {
+      return null;
+    }
+  },
+  schreiben(speicher, name, inhalt) {
+    try {
+      window[speicher].setItem(name, JSON.stringify(inhalt));
+    } catch (fehler) {
+      // Speicher voll oder gesperrt
+    }
+  },
+  loeschen(speicher, name) {
+    try {
+      window[speicher].removeItem(name);
+    } catch (fehler) {
+      // gesperrt
+    }
+  },
+};
+
+/**
+ * Baut ein HTML-Element. Texte werden immer als reiner Text eingesetzt, nie
+ * als HTML. So kann ein Lebensmittelname die Seite nicht durcheinanderbringen.
+ */
+function el(tag, eigenschaften, ...kinder) {
+  const element = document.createElement(tag);
+  for (const [name, wert] of Object.entries(eigenschaften || {})) {
+    if (wert === null || wert === undefined || wert === false) continue;
+    if (name === "klasse") element.className = wert;
+    else if (name === "text") element.textContent = wert;
+    else if (name.startsWith("on")) element.addEventListener(name.slice(2), wert);
+    else if (wert === true) element.setAttribute(name, "");
+    else element.setAttribute(name, wert);
+  }
+  for (const kind of kinder) {
+    if (kind === null || kind === undefined || kind === false) continue;
+    element.append(kind);
+  }
+  return element;
+}
+
+// Kleine Bilder für Knöpfe, die erst hier entstehen: jeweils die Linien, aus denen sie bestehen.
+const ZEICHEN = {
+  plus: "M12 5v14M5 12h14",
+  hoch: "M6 14.5l6-6 6 6",
+  runter: "M6 9.5l6 6 6-6",
+  weg: "M7 7l10 10M17 7L7 17",
+  stift: "M4.5 19.5h3.6L19 8.6 15.4 5 4.5 15.9zM13.4 7l3.6 3.6",
+  haken: "M5.5 12.8l4.2 4.2 8.8-9.6",
+};
+
+/** Eines der kleinen Bilder aus ZEICHEN, zum Beispiel das Plus. */
+function zeichen(name, groesse = 20, staerke = 2.4) {
+  const netz = "http://www.w3.org/2000/svg";
+  const bild = document.createElementNS(netz, "svg");
+  const strich = document.createElementNS(netz, "path");
+  const setzen = (element, eigenschaften) => {
+    for (const [merkmal, wert] of Object.entries(eigenschaften)) element.setAttribute(merkmal, wert);
+  };
+  setzen(bild, {
+    viewBox: "0 0 24 24",
+    width: String(groesse),
+    height: String(groesse),
+    "aria-hidden": "true",
+  });
+  setzen(strich, {
+    d: ZEICHEN[name],
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": String(staerke),
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  });
+  bild.append(strich);
+  return bild;
+}
+
+// Die Nährwerte in der Reihenfolge des Formulars.
+const SPALTEN = [
+  { feld: "kcal", titel: "kcal", einheit: "" },
+  { feld: "eiweiss", titel: "Eiweiß", einheit: "g" },
+  { feld: "kohlenhydrate", titel: "Kohlenhydrate", einheit: "g" },
+  { feld: "zucker", titel: "Zucker", einheit: "g" },
+  { feld: "fett", titel: "Fett", einheit: "g" },
+  { feld: "ballaststoffe", titel: "Ballaststoffe", einheit: "g" },
+];
+
+// Die Nährwerte außer kcal, in der Reihenfolge der Anzeige: wie bei den Makros oben.
+const WERTE = ["kohlenhydrate", "zucker", "eiweiss", "fett", "ballaststoffe"].map((feld) =>
+  SPALTEN.find((spalte) => spalte.feld === feld)
+);
+
+// ---------------------------------------------------------------------------
+// Meldungen und Fehler
+// ---------------------------------------------------------------------------
+
+let meldungsUhr = null;
+
+/** Zeigt unten kurz eine Meldung an. */
+function zeigeMeldung(text, schlecht) {
+  const kasten = $("meldung");
+  kasten.textContent = text;
+  kasten.classList.toggle("schlecht", Boolean(schlecht));
+  kasten.hidden = false;
+  clearTimeout(meldungsUhr);
+  meldungsUhr = setTimeout(() => {
+    kasten.hidden = true;
+  }, schlecht ? 7000 : 3000);
+}
+
+/**
+ * Das Fenster, das gerade ganz oben liegt, oder null. Über "Mahlzeiten bearbeiten"
+ * kann ein zweites Fenster offen sein. Es steht in der Seite weiter hinten.
+ */
+function oberstesFenster() {
+  const offene = document.querySelectorAll("dialog[open]");
+  return offene.length ? offene[offene.length - 1] : null;
+}
+
+/** Unerwarteter Fehler: im offenen Fenster zeigen, sonst als Meldung unten. */
+function fehlerMelden(fehler) {
+  console.error(fehler);
+  const text = "Da ist etwas schiefgegangen. Bitte schließ die App und öffne sie noch einmal.";
+  const fenster = oberstesFenster();
+  const zeile = fenster && fenster.querySelector('[data-fehler="allgemein"]');
+  if (zeile) {
+    zeile.textContent = text;
+    zeile.hidden = false;
+    zeile.scrollIntoView({ block: "nearest" }); // in langen Fenstern stünde sie sonst außer Sicht
+  } else {
+    zeigeMeldung(text, true);
+  }
+}
+
+/** Macht aus einer Funktion eine, die bei Fehlern eine Meldung zeigt. */
+function sicher(funktion) {
+  return async (...argumente) => {
+    try {
+      await funktion(...argumente);
+    } catch (fehler) {
+      fehlerMelden(fehler);
+    }
+  };
+}
+
+function fehlerLeeren(bereich) {
+  for (const zeile of bereich.querySelectorAll(".fehler")) {
+    zeile.hidden = true;
+    zeile.textContent = "";
+  }
+  for (const feld of bereich.querySelectorAll("[aria-invalid]")) {
+    feld.removeAttribute("aria-invalid");
+  }
+}
+
+/** Zeigt die Fehlermeldungen der App an den passenden Feldern eines Formulars. */
+function fehlerZeigen(formular, inhalt) {
+  fehlerLeeren(formular);
+  const felder = inhalt.felder || {};
+  let allgemein = Object.keys(felder).length === 0 ? inhalt.fehler || "Das hat nicht geklappt." : "";
+  for (const [feld, text] of Object.entries(felder)) {
+    const zeile = formular.querySelector(`[data-fehler="${CSS.escape(feld)}"]`);
+    if (!zeile) {
+      allgemein = allgemein || text;
+      continue;
+    }
+    zeile.textContent = text;
+    zeile.hidden = false;
+    const eingabe = formular.querySelector(`[name="${CSS.escape(feld)}"]`);
+    if (eingabe) eingabe.setAttribute("aria-invalid", "true");
+  }
+  if (allgemein) {
+    const zeile = formular.querySelector('[data-fehler="allgemein"]');
+    zeile.textContent = allgemein;
+    zeile.hidden = false;
+    zeile.scrollIntoView({ block: "nearest" });
+  }
+  // Der Cursor springt in das oberste Feld mit einem Fehler.
+  const erstesFeld = formular.querySelector('[aria-invalid="true"]');
+  if (erstesFeld) erstesFeld.focus();
+}
+
+/** Verbindet ein Formular mit seiner Aufgabe. Doppeltes Absenden wird verhindert. */
+function beimAbsenden(formular, aufgabe) {
+  formular.addEventListener("submit", async (ereignis) => {
+    ereignis.preventDefault();
+    if (formular.dataset.laeuft) return;
+    formular.dataset.laeuft = "ja";
+    try {
+      await aufgabe();
+    } catch (fehler) {
+      fehlerMelden(fehler);
+    } finally {
+      delete formular.dataset.laeuft;
+    }
+  });
+}
+
+/** Stellt eine Sicherheitsfrage. Ergebnis: true bei Zustimmung. */
+function fragen(titel, text, jaText) {
+  return new Promise((fertig) => {
+    const fenster = $("dialog-frage");
+    $("fr-titel").textContent = titel;
+    $("fr-text").textContent = text;
+    $("fr-ja").textContent = jaText;
+    fenster.returnValue = "";
+    fenster.addEventListener("close", () => fertig(fenster.returnValue === "ja"), { once: true });
+    fenster.showModal();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Anfragen an den Rest der App
+// ---------------------------------------------------------------------------
+
+let unterwegs = 0; // so viele Anfragen laufen gerade
+
+/** Zum Beispiel api("GET", "/api/tag/2026-12-30"). Ergebnis: { ok, status, inhalt } (siehe anfragen.js). */
+async function api(methode, pfad, daten) {
+  unterwegs += 1;
+  try {
+    return await anfrage(methode, pfad, daten);
+  } finally {
+    unterwegs -= 1;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Datum
+// ---------------------------------------------------------------------------
+
+const DATUM_LANG = new Intl.DateTimeFormat("de-DE", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const DATUM_OHNE_WOCHENTAG = new Intl.DateTimeFormat("de-DE", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+const WOCHENTAG = new Intl.DateTimeFormat("de-DE", { weekday: "long" });
+const DATUM_KURZ = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+function zweistellig(zahl) {
+  return String(zahl).padStart(2, "0");
+}
+
+/** Datum als Text "JJJJ-MM-TT", nach der Uhr dieses Geräts (nicht Weltzeit). */
+function alsText(datum) {
+  return `${datum.getFullYear()}-${zweistellig(datum.getMonth() + 1)}-${zweistellig(datum.getDate())}`;
+}
+
+function ausText(text) {
+  const [jahr, monat, tag] = text.split("-").map(Number);
+  return new Date(jahr, monat - 1, tag);
+}
+
+function heute() {
+  return alsText(new Date());
+}
+
+function verschieben(text, tage) {
+  const datum = ausText(text);
+  datum.setDate(datum.getDate() + tage);
+  return alsText(datum);
+}
+
+function istDatum(text) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(text) && alsText(ausText(text)) === text;
+}
+
+function datumLang(text) {
+  return DATUM_LANG.format(ausText(text));
+}
+
+// ---------------------------------------------------------------------------
+// Zwischen den Bereichen wechseln
+// ---------------------------------------------------------------------------
+
+const BEREICHE = ["tag", "naehrwerte", "lebensmittel", "einstellungen"];
+// "Tag" und "Nährwerte" zeigen immer denselben Tag. Wer in einem der beiden blättert, blättert in beiden.
+const MIT_DATUM = ["tag", "naehrwerte"];
+const zustand = { seite: "tag", datum: heute() };
+let gezeigteSeite = null;
+
+/** Zeigt der Bereich, der gerade zu sehen ist, einen bestimmten Tag? */
+function zeigtTag() {
+  return MIT_DATUM.includes(zustand.seite);
+}
+
+/** Liest aus der Adresse, welcher Bereich und welcher Tag gezeigt werden soll. */
+function adresseLesen() {
+  const teil = location.hash.replace(/^#/, "");
+  if (teil === "lebensmittel" || teil === "einstellungen") {
+    zustand.seite = teil;
+    return;
+  }
+  const treffer = /^(tag|naehrwerte)(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(teil);
+  zustand.seite = treffer ? treffer[1] : "tag";
+  if (treffer && treffer[2] && istDatum(treffer[2])) zustand.datum = treffer[2];
+}
+
+function geheZu(seite, datum) {
+  const ziel = MIT_DATUM.includes(seite) ? `#${seite}/${datum || zustand.datum}` : `#${seite}`;
+  if (location.hash === ziel) {
+    sicher(anzeigen)();
+  } else {
+    location.hash = ziel; // löst "hashchange" aus, dort wird angezeigt
+  }
+}
+
+/** Schreibt einen Text nur, wenn er sich geändert hat. So bleibt die Seite ruhig. */
+function textSetzen(element, text) {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+/** Oben: die große Überschrift, das Datum und die Knöpfe zum Blättern. */
+function kopfZeigen() {
+  const mitDatum = zeigtTag();
+  $("tagwahl").hidden = !mitDatum;
+  $("datumszeile").hidden = !mitDatum;
+
+  let titel = zustand.seite === "lebensmittel" ? "Lebensmittel" : "Einstellungen";
+  if (mitDatum) {
+    const jetzt = heute();
+    const nah = {
+      [jetzt]: "Heute",
+      [verschieben(jetzt, -1)]: "Gestern",
+      [verschieben(jetzt, 1)]: "Morgen",
+    }[zustand.datum];
+    titel = nah || WOCHENTAG.format(ausText(zustand.datum));
+    // Steht oben schon der Wochentag, braucht ihn das Datum darunter nicht noch einmal.
+    const format = nah ? DATUM_LANG : DATUM_OHNE_WOCHENTAG;
+    textSetzen($("datum-text"), format.format(ausText(zustand.datum)));
+    if ($("datum-wahl").value !== zustand.datum) $("datum-wahl").value = zustand.datum;
+    $("tag-heute").hidden = zustand.datum === jetzt;
+  }
+  textSetzen($("seiten-titel"), titel);
+
+  // Der runde Plus-Knopf am Handy legt ein neues Lebensmittel an. Einträge für den Tag
+  // kommen über das Plus bei der jeweiligen Mahlzeit dazu.
+  $("plus").hidden = zustand.seite !== "lebensmittel";
+}
+
+async function anzeigen() {
+  adresseLesen();
+  document.body.dataset.seite = zustand.seite;
+  for (const bereich of BEREICHE) {
+    const aktiv = bereich === zustand.seite;
+    $(`seite-${bereich}`).hidden = !aktiv;
+    const reiter = $(`reiter-${bereich}`);
+    if (aktiv) reiter.setAttribute("aria-current", "page");
+    else reiter.removeAttribute("aria-current");
+  }
+  kopfZeigen();
+  if (gezeigteSeite !== zustand.seite) {
+    gezeigteSeite = zustand.seite;
+    window.scrollTo(0, 0); // ein anderer Bereich beginnt oben
+  }
+  if (zeigtTag()) {
+    const wovon = zustand.seite === "naehrwerte" ? "Nährwerte am " : "";
+    document.title = `${wovon}${DATUM_KURZ.format(ausText(zustand.datum))} – Ernährungsplan`;
+    await tagLaden(); // füllt beide Bereiche, "Tag" und "Nährwerte"
+  } else if (zustand.seite === "lebensmittel") {
+    document.title = "Lebensmittel – Ernährungsplan";
+    await lebensmittelLaden();
+  } else {
+    document.title = "Einstellungen – Ernährungsplan";
+    await einstellungenLaden();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Gemeinsame Bausteine: Balken, Werte, Zeilen zum Aufklappen
+// ---------------------------------------------------------------------------
+
+const balkenStand = {}; // wie voll jeder Balken zuletzt war
+
+/** Der gefüllte Teil eines Balkens. Er füllt sich kurz sichtbar: vom vorigen Stand bis zum neuen. */
+function balkenFuellung(schluessel, anteil) {
+  const fuellung = el("span", { klasse: "fuellung" });
+  fuellung.style.width = `${balkenStand[schluessel] || 0}%`;
+  balkenStand[schluessel] = anteil;
+  setTimeout(() => {
+    fuellung.style.width = `${anteil}%`;
+  }, 30);
+  return fuellung;
+}
+
+/** Ein Balken, der zeigt, wie viel vom Ziel erreicht ist. */
+function balken(schluessel, anteil, eigenschaften) {
+  return el(
+    "div",
+    {
+      klasse: `balken${eigenschaften.dick ? " dick" : ""}${eigenschaften.ueber ? " ueber" : ""}`,
+      role: "progressbar",
+      "aria-label": eigenschaften.name,
+      "aria-valuemin": "0",
+      "aria-valuemax": eigenschaften.ziel,
+      "aria-valuenow": String(Math.min(Number(eigenschaften.gegessen), Number(eigenschaften.ziel))),
+      "aria-valuetext": eigenschaften.text,
+    },
+    balkenFuellung(schluessel, anteil)
+  );
+}
+
+/** Ein einzelner Wert. Fehlt er, steht dort "unbekannt". */
+function einzelwert(spalte, wert) {
+  if (wert === null) return el("span", { klasse: "unbekannt", text: "unbekannt" });
+  return spalte.einheit ? `${wert} ${spalte.einheit}` : wert;
+}
+
+/**
+ * Eine Summe. Fehlt irgendwo ein Wert, wird sie als unvollständig markiert. Steht das schon
+ * daneben, geht es mit mitSchild = false auch ohne das Schild, dann nur mit "mind.".
+ */
+function summenInhalt(summe, einheit, mitSchild = true) {
+  const kasten = el("span", { klasse: "summenwert" });
+  if (summe.unbekannt) {
+    kasten.append(el("span", { klasse: "unbekannt", text: "unbekannt" }));
+  } else {
+    const zahl = einheit ? `${summe.text} ${einheit}` : summe.text;
+    kasten.append(el("span", { text: summe.unvollstaendig ? `mind. ${zahl}` : zahl }));
+  }
+  if (summe.unvollstaendig && mitSchild) {
+    kasten.append(el("span", { klasse: "marke", text: "unvollständig" }));
+  }
+  return kasten;
+}
+
+/** Alle Nährwerte außer kcal als Liste. `inhalt(spalte)` liefert, was hinter dem Namen steht. */
+function werteListe(inhalt) {
+  return el(
+    "dl",
+    { klasse: "werte" },
+    ...WERTE.map((spalte) =>
+      el("div", {}, el("dt", { text: spalte.titel }), el("dd", {}, inhalt(spalte)))
+    )
+  );
+}
+
+/** Die kcal-Zahl am Ende einer Zeile. Vorleseprogramme hören die Einheit immer dazu. */
+function kcalFeld(text, einheitZeigen) {
+  return el(
+    "span",
+    { klasse: "kcal" },
+    text,
+    el("span", { klasse: einheitZeigen ? "einheit-klein" : "nur-vorlesen", text: " kcal" })
+  );
+}
+
+const offen = new Set(); // welche Zeilen gerade aufgeklappt sind
+
+/**
+ * Etwas zum Aufklappen: Der Kopf ist ein Knopf, darunter steht der Inhalt.
+ * Was offen ist, bleibt offen, auch wenn die Seite ihre Zahlen neu holt. Nur beim
+ * Blättern auf einen anderen Tag klappt die Tagesansicht wieder zu (siehe tagZuklappen).
+ */
+function aufklappbar(schluessel, kopfKlasse, kopfKinder, inhalt) {
+  const mehrId = `mehr-${schluessel}`;
+  const istOffen = offen.has(schluessel);
+  const mehr = el("div", { klasse: "mehr", id: mehrId, hidden: !istOffen }, ...inhalt);
+  const kopf = el(
+    "button",
+    { type: "button", klasse: kopfKlasse, "aria-expanded": String(istOffen), "aria-controls": mehrId },
+    ...kopfKinder,
+    el("span", { klasse: "pfeil", "aria-hidden": "true" })
+  );
+  kopf.addEventListener("click", () => {
+    const jetztOffen = kopf.getAttribute("aria-expanded") !== "true";
+    kopf.setAttribute("aria-expanded", String(jetztOffen));
+    mehr.hidden = !jetztOffen;
+    if (jetztOffen) offen.add(schluessel);
+    else offen.delete(schluessel);
+  });
+  return [kopf, mehr];
+}
+
+/**
+ * Klappt alles zu, was zu einem Tag gehört und aufgeklappt war: die Zeile "Details", die
+ * Summen der Mahlzeiten, die einzelnen Einträge und die Zeilen unter "Nährwerte". Was in
+ * der Liste der Lebensmittel aufgeklappt ist, bleibt offen.
+ */
+function tagZuklappen() {
+  for (const schluessel of [...offen]) {
+    if (!schluessel.startsWith("lm")) offen.delete(schluessel);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bereich "Tag"
+// ---------------------------------------------------------------------------
+
+let gezeigterTag = null; // der Tag, dessen Einträge gerade auf der Seite stehen
+let gezeigterTagInhalt = ""; // und was die App zuletzt für diesen Tag geliefert hat
+let tagStand = null; // dasselbe zum Nachschlagen, zum Beispiel welche Mahlzeiten es gibt
+let tagAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Seite ändern.
+
+/** Die eigenen Mahlzeiten in ihrer Reihenfolge, je mit Nummer und Name. Entfernte gehören nicht dazu. */
+function meineMahlzeiten() {
+  return (tagStand ? tagStand.mahlzeiten : [])
+    .filter((mahlzeit) => !mahlzeit.entfernt)
+    .map((mahlzeit) => ({ id: mahlzeit.id, name: mahlzeit.titel }));
+}
+
+/** Eine Auswahl aus Mahlzeiten: eine Reihe von Knöpfen, von denen einer gewählt sein kann. */
+function mahlzeitenPillen(name, mahlzeiten, gewaehlt) {
+  return mahlzeiten.map((mahlzeit) =>
+    el(
+      "label",
+      { klasse: "pille" },
+      el("input", {
+        type: "radio",
+        name,
+        value: String(mahlzeit.id),
+        checked: mahlzeit.id === gewaehlt,
+      }),
+      el("span", { text: mahlzeit.name })
+    )
+  );
+}
+
+/** Was in einer Auswahl gewählt ist, als Text. Ist nichts gewählt: "". */
+function auswahlWert(formular, name) {
+  const punkt = formular.querySelector(`input[name="${CSS.escape(name)}"]:checked`);
+  return punkt ? punkt.value : "";
+}
+
+/** Die Mahlzeit, die in einer Auswahl gewählt ist: ihre Nummer oder null. */
+function gewaehlteMahlzeit(formular, name) {
+  const wert = auswahlWert(formular, name);
+  return wert ? Number(wert) : null;
+}
+
+/**
+ * Holt die Einträge des Tages und zeigt sie an, in den Bereichen "Tag" und "Nährwerte"
+ * zugleich. "still" heißt: bei Problemen keine Meldung zeigen (wenn ein Bereich nur
+ * vorsorglich gefüllt wird).
+ */
+async function tagLaden(still = false) {
+  const datum = zustand.datum;
+  const nummer = ++tagAnfrage;
+
+  let antwort;
+  try {
+    antwort = await api("GET", `/api/tag/${datum}`);
+  } catch (fehler) {
+    if (nummer === tagAnfrage) tagNichtGeladen(datum);
+    throw fehler; // die Meldung dazu zeigt, wer tagLaden aufgerufen hat
+  }
+  if (nummer !== tagAnfrage) return; // eine neuere Anfrage ist schon unterwegs
+  if (zustand.datum !== datum) return; // inzwischen weitergeblättert
+  if (!antwort.ok) {
+    tagNichtGeladen(datum);
+    if (!still) zeigeMeldung(antwort.inhalt.fehler || "Der Tag konnte nicht geladen werden.", true);
+    return;
+  }
+  const tag = antwort.inhalt;
+  const inhalt = JSON.stringify(tag);
+  if (gezeigterTag === datum && gezeigterTagInhalt === inhalt) return; // nichts Neues: Seite so lassen
+  // Bei einem anderen Tag ist wieder alles zugeklappt: "Details", die Summen der Mahlzeiten
+  // und die Einträge. Am selben Tag bleibt offen, was offen ist, auch wenn die Seite ihre
+  // Zahlen neu holt.
+  if (gezeigterTag !== datum) tagZuklappen();
+  tagStand = tag;
+  kalorienzielZeigen(tag.kalorienziel);
+  makrosZeigen(tag.makros, tag.kalorienziel);
+  tagessummeZeigen(tag);
+  naehrwerteZeigen(tag);
+  $("mahlzeiten").replaceChildren(...tag.mahlzeiten.map(mahlzeitZeigen));
+  $("tag-kopieren").disabled = tag.anzahl_eintraege === 0;
+  gezeigterTag = datum;
+  gezeigterTagInhalt = inhalt;
+}
+
+/** Unter dem neuen Datum dürfen nicht die Einträge eines anderen Tages stehen bleiben. */
+function tagNichtGeladen(datum) {
+  if (zustand.datum !== datum || gezeigterTag === datum) return;
+  gezeigterTag = null;
+  gezeigterTagInhalt = "";
+  tagStand = null;
+  for (const kachel of ["kalorienziel", "nw-tag"]) {
+    $(kachel).replaceChildren(el("p", { klasse: "leer", text: "Dieser Tag konnte nicht geladen werden." }));
+  }
+  $("makros").replaceChildren();
+  $("makros").closest(".tafel").hidden = true; // eine leere Kachel sähe nur verwirrend aus
+  $("tagessumme").replaceChildren();
+  $("mahlzeiten").replaceChildren();
+  $("tag-kopieren").disabled = true;
+}
+
+// ----- Kalorien: ganz oben und am größten steht, was übrig ist -----
+
+let zielStand = null; // was die App zuletzt zum Kalorienziel geliefert hat
+
+/** Die große Zahl mit dem, was davor und dahinter steht. */
+function grosseZahl(vorsatz, zahl, einheit) {
+  return el(
+    "p",
+    { klasse: `gross${zahl.length > 4 ? " lang" : ""}` },
+    vorsatz ? el("span", { klasse: "vorsatz", text: vorsatz }) : null,
+    el("span", { klasse: "zahl", text: zahl }),
+    el("span", { klasse: "einheit", text: einheit })
+  );
+}
+
+function kalorienzielZeigen(ziel) {
+  zielStand = ziel;
+  const knopf = $("ziel-aendern");
+  knopf.textContent = ziel.aktuelles_ziel ? "Ziel ändern" : "Ziel eingeben";
+  knopf.classList.toggle("haupt", !ziel.aktuelles_ziel);
+
+  // Fehlt irgendwo ein kcal-Wert, zählt er nicht als 0: Die Summe ist dann unvollständig.
+  const marke = () => (ziel.unvollstaendig ? el("span", { klasse: "marke", text: "unvollständig" }) : null);
+
+  if (ziel.stand === "ohne_ziel") {
+    // Ohne Ziel steht hier, was gegessen wurde, und ein Hinweis statt einer 0.
+    const gegessen = ziel.unbekannt
+      ? el("p", { klasse: "leer" }, "Gegessen: ", el("span", { klasse: "unbekannt", text: "unbekannt" }))
+      : grosseZahl(ziel.unvollstaendig ? "mindestens" : "", ziel.gegessen, "kcal gegessen");
+    const text = ziel.tag_ist_vergangen
+      ? "Für diesen Tag gab es noch kein Kalorienziel."
+      : "Du hast noch kein Kalorienziel eingegeben. Mit einem Ziel siehst du hier, " +
+        "wie viele kcal an diesem Tag noch übrig sind.";
+    $("kalorienziel").replaceChildren(
+      ...[gegessen, marke(), el("p", { klasse: "hinweis", text })].filter(Boolean)
+    );
+    return;
+  }
+
+  // Über dem Ziel steht keine Minuszahl, sondern "... kcal über dem Ziel".
+  const ueber = ziel.stand === "ueber";
+  let vorsatz = "";
+  if (ziel.unvollstaendig) vorsatz = ueber ? "mindestens" : "höchstens";
+  const gross = grosseZahl(vorsatz, ziel.betrag, ueber ? "kcal über dem Ziel" : "kcal übrig");
+
+  const leiste = balken("kalorien", ziel.anteil, {
+    dick: true,
+    ueber,
+    name: "So viel vom Kalorienziel ist gegessen",
+    ziel: ziel.ziel,
+    gegessen: ziel.gegessen,
+    text: `${ziel.gegessen} von ${ziel.ziel} kcal`,
+  });
+
+  const gegessen = el("span", {});
+  if (ziel.unbekannt) {
+    gegessen.append("Gegessen: ", el("span", { klasse: "unbekannt", text: "unbekannt" }));
+  } else {
+    gegessen.append(ziel.unvollstaendig ? "mind. " : "", el("b", { text: ziel.gegessen }), " kcal gegessen");
+  }
+  if (ziel.unvollstaendig) gegessen.append(" ", marke());
+
+  const fuss = el(
+    "p",
+    { klasse: "kalorien-fuss" },
+    gegessen,
+    el("span", {}, "Ziel ", el("b", { text: ziel.ziel }), " kcal")
+  );
+  $("kalorienziel").replaceChildren(gross, leiste, fuss);
+}
+
+function zielOeffnen() {
+  const ziel = zielStand || {};
+  $("zl-titel").textContent = ziel.aktuelles_ziel ? "Kalorienziel ändern" : "Kalorienziel eingeben";
+  const tag = ziel.heute && istDatum(ziel.heute) ? `, ${datumLang(ziel.heute)}` : "";
+  $("zl-text").textContent = `Das Ziel gilt ab heute${tag}. Frühere Tage bleiben, wie sie sind.`;
+  fehlerLeeren($("zl-formular"));
+  $("zl-kcal").value = ziel.aktuelles_ziel || "";
+  $("dialog-ziel").showModal();
+  $("zl-kcal").select();
+}
+
+beimAbsenden($("zl-formular"), async () => {
+  const antwort = await api("PUT", "/api/kalorienziel", { kcal: $("zl-kcal").value });
+  if (!antwort.ok) {
+    fehlerZeigen($("zl-formular"), antwort.inhalt);
+    return;
+  }
+  $("dialog-ziel").close();
+  zeigeMeldung(`Kalorienziel gespeichert: ${antwort.inhalt.kcal} kcal, gültig ab heute.`);
+  // Das Fenster lässt sich von der Tagesseite und aus den Einstellungen öffnen.
+  if (zustand.seite !== "einstellungen") {
+    await tagLaden();
+    return;
+  }
+  await einstellungenLaden();
+  await vorausladen(); // damit "Tag" und "Nährwerte" das neue Ziel schon kennen
+});
+
+// ----- Makros: je Makro gegessen, Ziel und übrig -----
+
+/** Zum Beispiel "88 von 150 g, noch 62 g" oder "162 von 150 g, 12 g über dem Ziel". */
+function makroText(makro) {
+  let gegessen = makro.gegessen;
+  if (makro.unbekannt) gegessen = "unbekannt";
+  else if (makro.unvollstaendig) gegessen = `mind. ${makro.gegessen}`;
+  if (makro.stand === "ueber") {
+    const mindestens = makro.unvollstaendig ? "mindestens " : "";
+    return `${gegessen} von ${makro.ziel} g, ${mindestens}${makro.betrag} g über dem Ziel`;
+  }
+  const hoechstens = makro.unvollstaendig ? "höchstens " : "";
+  return `${gegessen} von ${makro.ziel} g, ${hoechstens}noch ${makro.betrag} g`;
+}
+
+function makroSpalte(makro) {
+  const hatZiel = makro.stand !== "ohne_ziel";
+  const ueber = makro.stand === "ueber";
+
+  const zahl = el("p", { klasse: "makro-zahl" });
+  if (makro.unvollstaendig && !makro.unbekannt) zahl.append(el("span", { klasse: "vorsatz", text: "mind." }));
+  zahl.append(el("span", { klasse: "zahl", text: makro.unbekannt ? "?" : makro.gegessen }));
+  zahl.append(el("span", { klasse: "einheit", text: " g" }));
+
+  const teile = [el("p", { klasse: "makro-name", text: makro.titel }), zahl];
+  if (hatZiel) {
+    teile.push(
+      balken(`makro-${makro.feld}`, makro.anteil, {
+        ueber,
+        name: `${makro.titel}: so viel vom Ziel ist gegessen`,
+        ziel: makro.ziel,
+        gegessen: makro.gegessen,
+        text: makroText(makro),
+      })
+    );
+    // Über dem Ziel steht keine Minuszahl, sondern "... g über dem Ziel".
+    if (ueber) {
+      const mindestens = makro.unvollstaendig ? "mindestens " : "";
+      teile.push(
+        el("p", { klasse: "makro-rest" }, el("b", { text: `${mindestens}${makro.betrag} g über dem Ziel` }))
+      );
+    } else {
+      const hoechstens = makro.unvollstaendig ? "höchstens " : "";
+      teile.push(el("p", { klasse: "makro-rest", text: `${hoechstens}noch ${makro.betrag} g` }));
+    }
+  }
+  // Fehlt irgendwo ein Wert, zählt er nicht als 0: Die Summe ist dann unvollständig.
+  if (makro.unvollstaendig) {
+    teile.push(el("p", { klasse: "makro-marke" }, el("span", { klasse: "marke", text: "unvollständig" })));
+  }
+  return el("div", { klasse: `makro ${makro.feld}` }, ...teile);
+}
+
+function makrosZeigen(makros, ziel) {
+  $("makros").closest(".tafel").hidden = false;
+  const teile = [el("div", { klasse: "drei" }, ...makros.map(makroSpalte))];
+  if (makros.every((makro) => makro.stand === "ohne_ziel")) {
+    teile.push(
+      el("p", {
+        klasse: "hinweis",
+        text:
+          ziel && ziel.tag_ist_vergangen
+            ? "Für diesen Tag gab es noch kein Kalorienziel und deshalb auch keine Makro-Ziele."
+            : "Die Ziele für Kohlenhydrate, Eiweiß und Fett werden aus deinem Kalorienziel berechnet. " +
+              "Gib dafür oben ein Kalorienziel ein.",
+      })
+    );
+  }
+  $("makros").replaceChildren(...teile);
+}
+
+/**
+ * Unter den Makros: die Zeile "Details". Zugeklappt zeigt sie keine Werte, nur das Wort
+ * und den Pfeil. Aufgeklappt steht darunter die ganze Tagessumme, jeder Wert in einer
+ * eigenen Zeile, auch "Zucker" und "Ballaststoffe". Nach dem Laden der Seite und
+ * bei jedem Wechsel auf einen anderen Tag ist die Zeile zugeklappt (siehe tagLaden).
+ */
+function tagessummeZeigen(tag) {
+  const summe = tag.tagessumme;
+  // Vorleseprogramme hören dazu, worum es geht. Zu sehen ist nur "Details".
+  const kopf = [
+    el("span", {}, "Details", el("span", { klasse: "nur-vorlesen", text: " zur Tagessumme" })),
+  ];
+
+  const inhalt = [
+    el("p", { klasse: "mehr-titel", text: "Tagessumme" }),
+    werteListe((spalte) => summenInhalt(summe[spalte.feld], spalte.einheit)),
+  ];
+  if (SPALTEN.some((spalte) => summe[spalte.feld].unvollstaendig)) {
+    inhalt.push(
+      el("p", {
+        klasse: "hinweis",
+        text:
+          "„unvollständig“ heißt: Bei mindestens einem Lebensmittel fehlt dieser Wert. " +
+          "Die Zahl zeigt nur, was bekannt ist.",
+      })
+    );
+  }
+  $("tagessumme").replaceChildren(...aufklappbar("tag", "zeilenkopf weitere", kopf, inhalt));
+}
+
+// ----- Mahlzeiten -----
+
+/**
+ * Eine Mahlzeit: oben Name und kcal, daneben das Plus, darunter die Einträge. Antippen von Name
+ * oder kcal klappt auf, wie viel die ganze Mahlzeit von jedem Nährwert enthält.
+ */
+function mahlzeitZeigen(mahlzeit) {
+  const name = [mahlzeit.titel];
+  // Eine entfernte Mahlzeit steht nur noch an Tagen da, an denen etwas in ihr eingetragen
+  // ist. Sie trägt ein Schild, und Neues lässt sich nicht mehr in sie eintragen.
+  if (mahlzeit.entfernt) name.push(" ", el("span", { klasse: "marke leise", text: "entfernt" }));
+
+  const kopf = el("header", {});
+  const kachel = el("article", { klasse: "tafel mahlzeit" }, kopf);
+  if (mahlzeit.eintraege.length === 0) {
+    kopf.append(
+      el("div", {}, el("h3", {}, ...name), el("p", { klasse: "sub", text: "Noch nichts eingetragen" }))
+    );
+  } else {
+    const kcal = mahlzeit.summe.kcal;
+    const [knopf, werte] = aufklappbar(
+      `s-${mahlzeit.id}`,
+      "mahlzeit-kopf",
+      [
+        el("span", { klasse: "name" }, ...name),
+        el("span", { klasse: "sub" }, kcal.unvollstaendig ? "mind. " : "", el("b", { text: kcal.text }), " kcal"),
+      ],
+      [werteListe((spalte) => summenInhalt(mahlzeit.summe[spalte.feld], spalte.einheit))]
+    );
+    kopf.append(el("h3", {}, knopf));
+    kachel.append(
+      werte,
+      el("ul", { klasse: "zeilen" }, ...mahlzeit.eintraege.map((eintrag) => eintragZeile(mahlzeit, eintrag)))
+    );
+  }
+  if (!mahlzeit.entfernt) {
+    // Das Plus ist der Weg, ein Lebensmittel einzutragen: gleich in diese Mahlzeit.
+    kopf.append(
+      el(
+        "button",
+        {
+          type: "button",
+          klasse: "rund plus",
+          "aria-label": `Lebensmittel zu ${mahlzeit.titel} hinzufügen`,
+          onclick: () => hinzufuegenOeffnen(mahlzeit),
+        },
+        zeichen("plus", 22, 2.8)
+      )
+    );
+  }
+  return kachel;
+}
+
+/** Ein Eintrag: Name, Menge und kcal. Aufgeklappt alle Werte und die beiden Knöpfe. */
+function eintragZeile(mahlzeit, eintrag) {
+  const kopf = [
+    el("span", { klasse: "name", text: eintrag.name }),
+    el("span", { klasse: "menge", text: `${eintrag.menge} ${eintrag.einheit}` }),
+    kcalFeld(eintrag.werte.kcal === null ? "?" : eintrag.werte.kcal),
+  ];
+  const inhalt = [
+    werteListe((spalte) => einzelwert(spalte, eintrag.werte[spalte.feld])),
+    el(
+      "div",
+      { klasse: "knoepfe" },
+      el("button", {
+        type: "button",
+        klasse: "knopf",
+        text: "Menge ändern",
+        "aria-label": `Menge von ${eintrag.name} ändern`,
+        onclick: () => mengeOeffnen(eintrag),
+      }),
+      el("button", {
+        type: "button",
+        klasse: "knopf",
+        text: "Entfernen",
+        "aria-label": `${eintrag.name} entfernen`,
+        onclick: sicher(() => eintragEntfernen(mahlzeit, eintrag)),
+      })
+    ),
+  ];
+  return el("li", { klasse: "zeile" }, ...aufklappbar(`e${eintrag.id}`, "zeilenkopf", kopf, inhalt));
+}
+
+function mengenfeldBeschriften(vorsilbe, basis, einheit) {
+  const titel = {
+    stueck: "Anzahl (auch halbe Stücke, z. B. 0,5)",
+    "100ml": "Menge in Milliliter",
+  };
+  $(`${vorsilbe}-menge-titel`).textContent = titel[basis] || "Menge in Gramm";
+  $(`${vorsilbe}-einheit`).textContent = einheit;
+}
+
+// ----- Lebensmittel zu einer Mahlzeit hinzufügen -----
+
+let hzLebensmittel = null;
+let hzTreffer = [];
+let hzUhr = null;
+let hzDatum = null; // zu diesem Tag gehört der Eintrag, auch wenn inzwischen ein neuer Tag begonnen hat
+let hzGeoeffnetAm = null;
+
+/** Hat seit dem Öffnen des Fensters ein neuer Tag begonnen, steht dabei, für welchen Tag der Eintrag ist. */
+function hzTagZeigen() {
+  const neuerTag = hzGeoeffnetAm !== heute();
+  $("hz-tag").textContent = neuerTag ? `Dieser Eintrag gehört zu ${datumLang(hzDatum)}.` : "";
+  $("hz-tag").hidden = !neuerTag;
+}
+
+/**
+ * Öffnet das Fenster über das Plus einer Mahlzeit. Diese Mahlzeit ist schon
+ * ausgewählt. Zur Auswahl stehen immer die eigenen Mahlzeiten.
+ */
+function hinzufuegenOeffnen(mahlzeit) {
+  const formular = $("hz-formular");
+  hzDatum = zustand.datum;
+  hzGeoeffnetAm = heute();
+  hzTagZeigen();
+  $("hz-mahlzeiten").replaceChildren(...mahlzeitenPillen("mahlzeit", meineMahlzeiten(), mahlzeit.id));
+  $("hz-suche").value = "";
+  $("hz-treffer").replaceChildren();
+  fehlerLeeren(formular);
+  $("dialog-hinzufuegen").showModal();
+  hzSchritt(null);
+  sicher(hzSuchen)();
+}
+
+/** Erst wird ein Lebensmittel gewählt, dann die Menge eingegeben. */
+function hzSchritt(lebensmittel) {
+  hzLebensmittel = lebensmittel;
+  if (lebensmittel) eingabeAngefangen = true;
+  $("hz-schritt-suche").hidden = Boolean(lebensmittel);
+  $("hz-schritt-menge").hidden = !lebensmittel;
+  $("hz-speichern").hidden = !lebensmittel;
+  fehlerLeeren($("hz-formular"));
+  if (lebensmittel) {
+    $("hz-name").textContent = lebensmittel.name;
+    $("hz-basis").textContent = `(${lebensmittel.basis_text})`;
+    mengenfeldBeschriften("hz", lebensmittel.basis, lebensmittel.einheit);
+    $("hz-menge").value = "";
+    $("hz-menge").focus();
+  } else {
+    $("hz-suche").focus();
+  }
+}
+
+async function hzSuchen() {
+  const suche = $("hz-suche").value;
+  let antwort;
+  try {
+    antwort = await api("GET", `/api/lebensmittel?suche=${encodeURIComponent(suche)}`);
+  } catch (fehler) {
+    hzTrefferLeeren(suche);
+    throw fehler;
+  }
+  if ($("hz-suche").value !== suche) return; // inzwischen weitergetippt
+  if (!antwort.ok) {
+    hzTrefferLeeren(suche);
+    fehlerZeigen($("hz-formular"), antwort.inhalt);
+    return;
+  }
+  if (!hzLebensmittel) fehlerLeeren($("hz-formular"));
+  hzTreffer = antwort.inhalt.lebensmittel || [];
+  if (hzTreffer.length === 0) {
+    const text = suche.trim()
+      ? `Kein Lebensmittel passt zu „${suche.trim()}“. Du kannst es gleich hier neu anlegen.`
+      : "Du hast noch keine Lebensmittel angelegt. Leg dein erstes gleich hier an.";
+    $("hz-treffer").replaceChildren(el("p", { klasse: "leer", text }));
+    return;
+  }
+  $("hz-treffer").replaceChildren(
+    ...hzTreffer.map((lebensmittel) =>
+      el(
+        "button",
+        { type: "button", klasse: "treffer", onclick: () => hzSchritt(lebensmittel) },
+        el("span", { klasse: "treffer-name", text: lebensmittel.name }),
+        el("span", {
+          klasse: "treffer-info",
+          text: `${lebensmittel.basis_text} · ${lebensmittel.werte.kcal} kcal`,
+        })
+      )
+    )
+  );
+}
+
+/** Schlägt die Suche fehl, bleiben keine Treffer einer früheren Suche stehen. */
+function hzTrefferLeeren(suche) {
+  if ($("hz-suche").value !== suche) return;
+  hzTreffer = [];
+  $("hz-treffer").replaceChildren();
+}
+
+$("hz-suche").addEventListener("input", () => {
+  clearTimeout(hzUhr);
+  hzUhr = setTimeout(sicher(hzSuchen), 150);
+});
+
+$("hz-anderes").addEventListener("click", () => hzSchritt(null));
+
+// Fehlt das Lebensmittel noch, wird es von hier aus angelegt. Das Fenster dafür liegt
+// dann über diesem. Nach dem Speichern geht es hier mit der Menge weiter.
+$("hz-neu").addEventListener("click", () => lebensmittelFenster(null, true));
+
+/** Das eben angelegte Lebensmittel ist gleich gewählt: Es fehlt nur noch die Menge. */
+async function hzNeuesLebensmittel(nummer) {
+  $("hz-suche").value = "";
+  const antwort = await api("GET", "/api/lebensmittel?suche=");
+  const liste = antwort.ok ? antwort.inhalt.lebensmittel || [] : [];
+  const neues = liste.find((lebensmittel) => lebensmittel.id === nummer);
+  if (neues) hzSchritt(neues);
+  else await hzSuchen();
+}
+
+beimAbsenden($("hz-formular"), async () => {
+  if (!hzLebensmittel) {
+    // Eingabetaste im Suchfeld: Gibt es genau einen Treffer, wird er gewählt.
+    if (hzTreffer.length === 1) hzSchritt(hzTreffer[0]);
+    return;
+  }
+  const antwort = await api("POST", `/api/tag/${hzDatum}/eintraege`, {
+    mahlzeit: gewaehlteMahlzeit($("hz-formular"), "mahlzeit"),
+    lebensmittel_id: hzLebensmittel.id,
+    menge: $("hz-menge").value,
+  });
+  if (!antwort.ok) {
+    fehlerZeigen($("hz-formular"), antwort.inhalt);
+    return;
+  }
+  $("dialog-hinzufuegen").close();
+  zeigeMeldung(`${hzLebensmittel.name} hinzugefügt.`);
+  await tagLaden();
+});
+
+// ----- Menge eines Eintrags ändern, Eintrag entfernen -----
+
+let mgEintrag = null;
+
+function mengeOeffnen(eintrag) {
+  mgEintrag = eintrag;
+  $("mg-name").textContent = eintrag.name;
+  mengenfeldBeschriften("mg", eintrag.basis, eintrag.einheit);
+  fehlerLeeren($("mg-formular"));
+  $("mg-menge").value = eintrag.menge;
+  $("dialog-menge").showModal();
+  $("mg-menge").select();
+}
+
+beimAbsenden($("mg-formular"), async () => {
+  const antwort = await api("PUT", `/api/eintraege/${mgEintrag.id}`, { menge: $("mg-menge").value });
+  if (!antwort.ok) {
+    fehlerZeigen($("mg-formular"), antwort.inhalt);
+    return;
+  }
+  $("dialog-menge").close();
+  zeigeMeldung("Menge geändert.");
+  await tagLaden();
+});
+
+async function eintragEntfernen(mahlzeit, eintrag) {
+  const ja = await fragen(
+    "Eintrag entfernen?",
+    `${eintrag.name} (${eintrag.menge} ${eintrag.einheit}) wird aus „${mahlzeit.titel}“ entfernt.`,
+    "Entfernen"
+  );
+  if (!ja) return;
+  const antwort = await api("DELETE", `/api/eintraege/${eintrag.id}`);
+  if (!antwort.ok && antwort.status !== 404) {
+    zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    return;
+  }
+  zeigeMeldung("Eintrag entfernt.");
+  await tagLaden();
+}
+
+// ----- Tag kopieren -----
+
+function kopierenOeffnen() {
+  $("kp-text").textContent = `Alle Einträge von ${datumLang(zustand.datum)} werden kopiert.`;
+  $("kp-ziel").value = verschieben(zustand.datum, 1);
+  fehlerLeeren($("kp-formular"));
+  $("kp-wohin").replaceChildren(); // keine Antworten von einem anderen Tag stehen lassen
+  wohinFragen();
+  $("dialog-kopieren").showModal();
+}
+
+/**
+ * Stehen an diesem Tag Einträge in einer Mahlzeit, die inzwischen entfernt wurde, fragt das
+ * Fenster für jede davon, in welche Mahlzeit ihre Einträge beim Kopieren kommen sollen.
+ * Was schon gewählt ist, bleibt gewählt.
+ */
+function wohinFragen() {
+  const formular = $("kp-formular");
+  const ziele = meineMahlzeiten();
+  const entfernte = (tagStand ? tagStand.mahlzeiten : []).filter((mahlzeit) => mahlzeit.entfernt);
+  const teile = entfernte.map((mahlzeit) => {
+    const anzahl = mahlzeit.eintraege.length;
+    const name = `wohin-${mahlzeit.id}`;
+    return el(
+      "fieldset",
+      { klasse: "auswahl", "data-entfernte": String(mahlzeit.id) },
+      el("legend", {
+        text:
+          `„${mahlzeit.titel}“ gibt es nicht mehr. In welche Mahlzeit ` +
+          `${anzahl === 1 ? "soll der Eintrag" : `sollen die ${anzahl} Einträge`} daraus?`,
+      }),
+      el("div", { klasse: "pillen" }, ...mahlzeitenPillen(name, ziele, gewaehlteMahlzeit(formular, name))),
+      el("p", { klasse: "fehler", "data-fehler": name, hidden: true })
+    );
+  });
+  $("kp-wohin").replaceChildren(...teile);
+}
+
+beimAbsenden($("kp-formular"), async () => {
+  const formular = $("kp-formular");
+  const quelle = zustand.datum;
+  const ziel = $("kp-ziel").value;
+  // Für jede entfernte Mahlzeit: in welche Mahlzeit ihre Einträge kommen sollen.
+  const wohin = {};
+  for (const frage of $("kp-wohin").children) {
+    const nummer = frage.dataset.entfernte;
+    const gewaehlt = gewaehlteMahlzeit(formular, `wohin-${nummer}`);
+    if (gewaehlt !== null) wohin[nummer] = gewaehlt;
+  }
+  let antwort = await api("POST", `/api/tag/${quelle}/kopieren`, { ziel, wohin });
+
+  if (antwort.status === 409 && antwort.inhalt.entfernte_mahlzeiten) {
+    // Es fehlt noch eine Antwort, wohin die Einträge aus einer entfernten Mahlzeit sollen.
+    // Nichts wurde kopiert. Die Fragen werden auf den neuesten Stand gebracht und markiert.
+    await tagLaden(true);
+    wohinFragen();
+    const felder = {};
+    for (const mahlzeit of antwort.inhalt.entfernte_mahlzeiten) {
+      felder[`wohin-${mahlzeit.id}`] = "Bitte eine Mahlzeit wählen.";
+    }
+    fehlerZeigen(formular, { felder, fehler: antwort.inhalt.fehler });
+    return;
+  }
+
+  if (antwort.status === 409) {
+    // Am Zieltag steht schon etwas: erst nachfragen, dann ersetzen.
+    $("dialog-kopieren").close();
+    const anzahl = antwort.inhalt.ziel_hat_eintraege;
+    const ja = await fragen(
+      "Vorhandene Einträge ersetzen?",
+      `Am ${datumLang(ziel)} ${anzahl === 1 ? "ist schon 1 Eintrag" : `sind schon ${anzahl} Einträge`} ` +
+        `eingetragen. Beim Kopieren ${anzahl === 1 ? "wird er" : "werden sie"} gelöscht und durch die Kopie ersetzt.`,
+      "Ersetzen"
+    );
+    if (!ja) return;
+    antwort = await api("POST", `/api/tag/${quelle}/kopieren`, { ziel, wohin, ersetzen: true });
+    if (!antwort.ok) {
+      zeigeMeldung(antwort.inhalt.fehler || "Das Kopieren hat nicht geklappt.", true);
+      return;
+    }
+  } else if (!antwort.ok) {
+    fehlerZeigen($("kp-formular"), antwort.inhalt);
+    return;
+  } else {
+    $("dialog-kopieren").close();
+  }
+
+  const kopiert = antwort.inhalt.kopiert;
+  zeigeMeldung(`${kopiert === 1 ? "1 Eintrag" : `${kopiert} Einträge`} kopiert auf ${datumLang(ziel)}.`);
+  geheZu("tag", ziel);
+});
+
+// ----- Die eigenen Mahlzeiten bearbeiten: umbenennen, hinzufügen, entfernen, Reihenfolge -----
+
+let mzListe = []; // die Mahlzeiten, wie sie gerade im Fenster stehen
+let mzLaeuft = false; // solange eine Änderung gespeichert wird, nimmt das Fenster keine zweite an
+
+/** Öffnet das Fenster mit der Liste der eigenen Mahlzeiten. */
+async function mahlzeitenOeffnen() {
+  fehlerLeeren($("mz-formular"));
+  mzMelden("");
+  if (await mahlzeitenHolen()) $("dialog-mahlzeiten").showModal();
+}
+
+/** Holt die Liste und zeigt sie im Fenster. Ergebnis: ob das geklappt hat. */
+async function mahlzeitenHolen() {
+  const antwort = await api("GET", "/api/mahlzeiten");
+  if (!antwort.ok) {
+    const text = antwort.inhalt.fehler || "Die Mahlzeiten konnten nicht geladen werden.";
+    if ($("dialog-mahlzeiten").open) fehlerZeigen($("mz-formular"), { fehler: text });
+    else zeigeMeldung(text, true);
+    return false;
+  }
+  mzListe = antwort.inhalt.mahlzeiten || [];
+  mahlzeitenZeigen();
+  return true;
+}
+
+/** Nach jeder Änderung: die Liste im Fenster und die Seite dahinter auf den neuen Stand bringen. */
+async function nachMahlzeitenAenderung() {
+  await mahlzeitenHolen();
+  if (zustand.seite === "tag") await tagLaden(true);
+}
+
+/** Schreibt unter die Liste, was zuletzt geschehen ist. Vorleseprogramme lesen es vor. */
+function mzMelden(text) {
+  $("mz-stand").textContent = text;
+}
+
+function mzZeile(nummer) {
+  return $("mz-liste").querySelector(`[data-mahlzeit="${nummer}"]`);
+}
+
+/** Je Mahlzeit: ihr Name (Antippen benennt sie um), die Pfeile und der Knopf zum Entfernen. */
+function mahlzeitenZeigen() {
+  const letzte = mzListe.length <= 1;
+  $("mz-eine").hidden = !letzte;
+  const knopf = (bild, art, beschriftung, gesperrt, aufgabe) =>
+    el(
+      "button",
+      {
+        type: "button",
+        klasse: "rund",
+        "data-art": art,
+        "aria-label": beschriftung,
+        disabled: gesperrt,
+        onclick: sicher(aufgabe),
+      },
+      zeichen(bild)
+    );
+  $("mz-liste").replaceChildren(
+    ...mzListe.map((mahlzeit, stelle) =>
+      el(
+        "li",
+        {
+          // Ein sehr langer Name bekommt am Handy eine eigene Zeile, die Knöpfe stehen darunter.
+          klasse: `mz-zeile${mahlzeit.name.length > 24 ? " lang" : ""}`,
+          "data-mahlzeit": String(mahlzeit.id),
+        },
+        el(
+          "button",
+          {
+            type: "button",
+            klasse: "mz-name",
+            "aria-label": `„${mahlzeit.name}“ umbenennen`,
+            onclick: () => nameOeffnen(mahlzeit),
+          },
+          el("span", { text: mahlzeit.name }),
+          zeichen("stift", 18, 2)
+        ),
+        el(
+          "div",
+          { klasse: "mz-knoepfe" },
+          knopf("hoch", "hoch", `„${mahlzeit.name}“ nach oben schieben`, stelle === 0, () =>
+            mahlzeitRuecken(mahlzeit, "hoch")
+          ),
+          knopf(
+            "runter",
+            "runter",
+            `„${mahlzeit.name}“ nach unten schieben`,
+            stelle === mzListe.length - 1,
+            () => mahlzeitRuecken(mahlzeit, "runter")
+          ),
+          knopf("weg", "weg", `„${mahlzeit.name}“ entfernen`, letzte, () => mahlzeitEntfernen(mahlzeit))
+        )
+      )
+    )
+  );
+}
+
+/** Schiebt eine Mahlzeit um einen Platz nach oben oder unten. */
+async function mahlzeitRuecken(mahlzeit, richtung) {
+  if (mzLaeuft) return;
+  mzLaeuft = true;
+  try {
+    fehlerLeeren($("mz-formular"));
+    const antwort = await api("POST", `/api/mahlzeiten/${mahlzeit.id}/platz`, { richtung });
+    await nachMahlzeitenAenderung();
+    if (!antwort.ok) {
+      fehlerZeigen($("mz-formular"), antwort.inhalt);
+      return;
+    }
+    const zeile = mzZeile(mahlzeit.id);
+    if (!zeile) return;
+    const stelle = mzListe.findIndex((eine) => eine.id === mahlzeit.id) + 1;
+    mzMelden(`„${mahlzeit.name}“ steht jetzt an ${stelle}. Stelle.`);
+    // Die verschobene Zeile leuchtet kurz auf, damit zu sehen ist, wo sie gelandet ist.
+    zeile.classList.add("bewegt");
+    setTimeout(() => zeile.classList.remove("bewegt"), 700);
+    // Der Pfeil bleibt angewählt: So lässt sich dieselbe Mahlzeit mit der Tastatur weiterschieben.
+    const pfeil =
+      zeile.querySelector(`[data-art="${richtung}"]:not(:disabled)`) ||
+      zeile.querySelector('[data-art="hoch"]:not(:disabled), [data-art="runter"]:not(:disabled)');
+    if (pfeil) pfeil.focus();
+  } finally {
+    mzLaeuft = false;
+  }
+}
+
+// ----- Name einer Mahlzeit: neu anlegen oder umbenennen -----
+
+let nmMahlzeit = null; // die Mahlzeit, die umbenannt wird. null: Es wird eine neue angelegt.
+
+function nameOeffnen(mahlzeit) {
+  nmMahlzeit = mahlzeit;
+  $("nm-titel").textContent = mahlzeit ? "Mahlzeit umbenennen" : "Neue Mahlzeit";
+  $("nm-text").textContent = mahlzeit
+    ? "Alle Einträge darin bleiben erhalten. Der neue Name gilt für alle Tage, auch für vergangene."
+    : "Die neue Mahlzeit steht zuerst ganz unten. Mit den Pfeilen schiebst du sie an ihren Platz.";
+  fehlerLeeren($("nm-formular"));
+  fehlerLeeren($("mz-formular"));
+  $("nm-name").value = mahlzeit ? mahlzeit.name : "";
+  $("dialog-name").showModal();
+  $("nm-name").select();
+}
+
+beimAbsenden($("nm-formular"), async () => {
+  const name = $("nm-name").value;
+  const antwort = nmMahlzeit
+    ? await api("PUT", `/api/mahlzeiten/${nmMahlzeit.id}`, { name })
+    : await api("POST", "/api/mahlzeiten", { name });
+  if (!antwort.ok) {
+    fehlerZeigen($("nm-formular"), antwort.inhalt);
+    return;
+  }
+  $("dialog-name").close();
+  const nummer = nmMahlzeit ? nmMahlzeit.id : antwort.inhalt.id;
+  await nachMahlzeitenAenderung();
+  const jetzt = mzListe.find((eine) => eine.id === nummer);
+  if (!jetzt) return;
+  if (!nmMahlzeit) mzMelden(`„${jetzt.name}“ hinzugefügt.`);
+  else if (jetzt.name !== nmMahlzeit.name) mzMelden(`„${nmMahlzeit.name}“ heißt jetzt „${jetzt.name}“.`);
+  const zeile = mzZeile(nummer);
+  if (zeile) {
+    zeile.scrollIntoView({ block: "nearest" });
+    zeile.querySelector(".mz-name").focus();
+  }
+});
+
+// ----- Mahlzeit entfernen -----
+
+let efMahlzeit = null; // die Mahlzeit, zu der das Fenster mit der Nachfrage gerade offen ist
+
+/**
+ * Entfernt eine Mahlzeit. Sie verschwindet ab heute, frühere Tage bleiben unverändert.
+ * Steht in ihr heute oder später noch etwas, kommt erst die Frage, was damit passieren soll.
+ */
+async function mahlzeitEntfernen(mahlzeit) {
+  if (mzLaeuft) return;
+  fehlerLeeren($("mz-formular"));
+  if (mahlzeit.eintraege_ab_heute > 0) {
+    entfernenOeffnen(mahlzeit);
+    return;
+  }
+  const ja = await fragen(
+    `„${mahlzeit.name}“ entfernen?`,
+    "Die Mahlzeit verschwindet ab heute. Frühere Tage mit Einträgen darin bleiben unverändert.",
+    "Entfernen"
+  );
+  if (!ja) return;
+  mzLaeuft = true;
+  try {
+    const antwort = await api("POST", `/api/mahlzeiten/${mahlzeit.id}/entfernen`, {});
+    await nachMahlzeitenAenderung();
+    if (antwort.ok) {
+      mzMelden(`„${mahlzeit.name}“ entfernt.`);
+      $("mz-neu").focus();
+    } else if (antwort.inhalt.eintraege_ab_heute) {
+      // Inzwischen wurde doch etwas eingetragen (zum Beispiel in einem zweiten Fenster): erst nachfragen.
+      const neu = mzListe.find((eine) => eine.id === mahlzeit.id);
+      if (neu) entfernenOeffnen(neu);
+    } else {
+      fehlerZeigen($("mz-formular"), antwort.inhalt);
+    }
+  } finally {
+    mzLaeuft = false;
+  }
+}
+
+/** Öffnet die Nachfrage: Die Einträge ab heute in eine andere Mahlzeit verschieben oder löschen? */
+function entfernenOeffnen(mahlzeit) {
+  efMahlzeit = mahlzeit;
+  const formular = $("ef-formular");
+  formular.reset();
+  fehlerLeeren(formular);
+  const anzahl = mahlzeit.eintraege_ab_heute;
+  const tage = mahlzeit.tage_ab_heute;
+  $("ef-titel").textContent = `„${mahlzeit.name}“ entfernen`;
+  $("ef-text").textContent =
+    `In „${mahlzeit.name}“ ` +
+    (anzahl === 1 ? "steht heute oder später noch 1 Eintrag" : `stehen heute oder später noch ${anzahl} Einträge`) +
+    (tage > 1 ? `, verteilt auf ${tage} Tage.` : ".");
+  $("ef-frage").textContent =
+    anzahl === 1 ? "Was soll mit diesem Eintrag passieren?" : "Was soll mit diesen Einträgen passieren?";
+  const andere = mzListe.filter((eine) => eine.id !== mahlzeit.id);
+  $("ef-ziele").replaceChildren(
+    ...mahlzeitenPillen("ziel", andere, andere.length === 1 ? andere[0].id : null)
+  );
+  efAuswahlZeigen();
+  $("dialog-entfernen").showModal();
+}
+
+/** Zeigt die Frage "In welche Mahlzeit?" nur, wenn verschoben werden soll. */
+function efAuswahlZeigen() {
+  const wahl = auswahlWert($("ef-formular"), "eintraege");
+  $("ef-wohin").hidden = wahl !== "verschieben";
+  $("ef-hinweis").textContent =
+    wahl === "loeschen"
+      ? "Gelöschte Einträge lassen sich nicht zurückholen. Frühere Tage bleiben unverändert."
+      : "Frühere Tage bleiben unverändert.";
+}
+
+beimAbsenden($("ef-formular"), async () => {
+  const formular = $("ef-formular");
+  const mahlzeit = efMahlzeit;
+  const angaben = { eintraege: auswahlWert(formular, "eintraege") };
+  if (angaben.eintraege === "verschieben") angaben.ziel = gewaehlteMahlzeit(formular, "ziel");
+  const antwort = await api("POST", `/api/mahlzeiten/${mahlzeit.id}/entfernen`, angaben);
+  if (!antwort.ok) {
+    fehlerZeigen(formular, antwort.inhalt);
+    return;
+  }
+  $("dialog-entfernen").close();
+  const ziel = mzListe.find((eine) => eine.id === angaben.ziel);
+  await nachMahlzeitenAenderung();
+  const { verschoben, geloescht } = antwort.inhalt;
+  let text = `„${mahlzeit.name}“ entfernt.`;
+  if (verschoben && ziel) {
+    text += ` ${verschoben === 1 ? "1 Eintrag steht" : `${verschoben} Einträge stehen`} jetzt in „${ziel.name}“.`;
+  } else if (geloescht) {
+    text += ` ${geloescht === 1 ? "1 Eintrag wurde" : `${geloescht} Einträge wurden`} gelöscht.`;
+  }
+  mzMelden(text);
+  $("mz-neu").focus();
+});
+
+// ---------------------------------------------------------------------------
+// Bereich "Nährwerte": derselbe Tag wie unter "Tag" als Tabelle, je Nährwert eine Zeile
+// ---------------------------------------------------------------------------
+
+/**
+ * Zeigt die Tabelle. Alle Zahlen kommen aus derselben Antwort der App wie die
+ * Tagesansicht (siehe tagLaden). Darum stehen in beiden Bereichen immer dieselben Werte.
+ */
+function naehrwerteZeigen(tag) {
+  const teile = [];
+  if (tag.kalorienziel.stand === "ohne_ziel") {
+    teile.push(
+      el("p", {
+        klasse: "hinweis",
+        text: tag.kalorienziel.tag_ist_vergangen
+          ? "Für diesen Tag gab es noch kein Kalorienziel."
+          : "Du hast noch kein Kalorienziel eingegeben. Eingeben kannst du es unter „Tag“ oder „Einstellungen“.",
+      })
+    );
+  }
+  teile.push(
+    // Vorleseprogramme hören diese drei Wörter bei jeder Zahl (siehe naehrwertZahl), hier also nicht.
+    el(
+      "div",
+      { klasse: "nw-spalten", "aria-hidden": "true" },
+      ...["Gegessen", "Ziel", "Übrig"].map((spalte) => el("span", { text: spalte }))
+    ),
+    el("ul", { klasse: "zeilen" }, ...tag.naehrwerte.map((wert) => naehrwertZeile(wert, tag)))
+  );
+  $("nw-tag").replaceChildren(...teile);
+}
+
+/** Ein Nährwert: Name, drei Zahlen und ein dünner Balken. Aufgeklappt steht da, was jede Mahlzeit beiträgt. */
+function naehrwertZeile(wert, tag) {
+  const kopf = [
+    el(
+      "span",
+      { klasse: "nw-name" },
+      el("span", { klasse: "nw-titel", text: wert.titel }),
+      " ",
+      el("span", { klasse: "nw-einheit", text: wert.einheit }),
+      // Fehlt irgendwo ein Wert, zählt er nicht als 0: Die Zahlen sind dann unvollständig.
+      wert.unvollstaendig ? el("span", { klasse: "marke", text: "unvollständig" }) : null
+    ),
+    wert.unbekannt
+      ? naehrwertZahl("gegessen", "nw-gegessen", "?", "unbekannt")
+      : naehrwertZahl("gegessen", "nw-gegessen", wert.gegessen),
+    wert.ziel ? naehrwertZahl("Ziel", "nw-ziel", wert.ziel) : naehrwertZahl("Ziel", "nw-ziel", "–", "keins"),
+    naehrwertUebrig(wert),
+    // Ein voller Balken heißt: Das Ziel oder der eingestellte Tageswert ist erreicht oder überschritten.
+    el("span", { klasse: "balken duenn", "aria-hidden": "true" }, balkenFuellung(`n-${wert.feld}`, wert.anteil)),
+  ];
+  // Kalorien und Makros tragen ihre Farbe, Zucker und Ballaststoffe sind grau (siehe stil.css).
+  const klasse = wert.feld === "kcal" ? "zeile" : `zeile ${wert.feld}`;
+  const [knopf, mehr] = aufklappbar(`n-${wert.feld}`, "nw-kopf", kopf, naehrwertHerkunft(wert, tag));
+  // Es ist immer nur eine Zeile offen: Geht diese auf, klappt die andere zu.
+  knopf.addEventListener("click", () => {
+    if (knopf.getAttribute("aria-expanded") !== "true") return;
+    for (const andere of $("nw-tag").querySelectorAll('.nw-kopf[aria-expanded="true"]')) {
+      if (andere !== knopf) andere.click();
+    }
+  });
+  return el("li", { klasse }, knopf, mehr);
+}
+
+/**
+ * Eine der drei Zahlen. Das Wort davor hören nur Vorleseprogramme, sonst steht es in der
+ * Kopfzeile. Steht statt einer Zahl ein Zeichen da, lesen sie dafür `gesprochen` vor.
+ */
+function naehrwertZahl(wort, klasse, inhalt, gesprochen) {
+  return el(
+    "span",
+    { klasse: `nw-zahl ${klasse}` },
+    el("span", { klasse: "nur-vorlesen", text: `, ${wort} ${gesprochen || ""}` }),
+    gesprochen ? el("span", { "aria-hidden": "true" }, inhalt) : inhalt
+  );
+}
+
+/** Was übrig ist: "97", über dem Ziel "−12". Sind die Ballaststoffe erreicht, steht dort ein Häkchen. */
+function naehrwertUebrig(wert) {
+  if (wert.stand === "erreicht") {
+    return naehrwertZahl("übrig", "nw-uebrig", zeichen("haken", 20, 3), "nichts, erreicht");
+  }
+  if (!wert.uebrig) {
+    return wert.ziel
+      ? naehrwertZahl("übrig", "nw-uebrig", "?", "unbekannt")
+      : naehrwertZahl("übrig", "nw-uebrig", "–", "ohne Ziel nicht bekannt");
+  }
+  const ueber = wert.stand === "ueber" ? " ueber" : "";
+  const lang = wert.uebrig.length > 5 ? " lang" : ""; // sehr große Zahlen etwas kleiner, damit sie hineinpassen
+  return naehrwertZahl("übrig", `nw-uebrig${ueber}${lang}`, wert.uebrig);
+}
+
+/** Aufgeklappt: was jede Mahlzeit beigetragen hat, und bei welchen Lebensmitteln der Wert fehlt. */
+function naehrwertHerkunft(wert, tag) {
+  if (tag.anzahl_eintraege === 0) {
+    return [el("p", { klasse: "leiser", text: "An diesem Tag ist noch nichts eingetragen." })];
+  }
+  const zeile = (name, inhalt, klasse) =>
+    el("div", { klasse }, el("dt", { text: name }), el("dd", {}, inhalt));
+  const teile = [
+    el(
+      "dl",
+      { klasse: "werte" },
+      ...wert.beitraege.map((beitrag) =>
+        zeile(
+          beitrag.mahlzeit,
+          beitrag.leer
+            ? el("span", { klasse: "leiser", text: "nichts eingetragen" })
+            : summenInhalt(beitrag, wert.einheit, false)
+        )
+      ),
+      zeile("Tagessumme", summenInhalt(tag.tagessumme[wert.feld], wert.einheit, false), "summe")
+    ),
+  ];
+  if (wert.fehlt_bei.length > 0) {
+    const einzeln = wert.fehlt_bei.length === 1;
+    const namen = wert.fehlt_bei.flatMap((eines, stelle) => [
+      stelle > 0 ? ", " : "",
+      el("b", { text: eines.name }),
+      ` (${eines.mahlzeit})`,
+    ]);
+    teile.push(
+      el(
+        "p",
+        { klasse: "warnung" },
+        einzeln ? "Bei diesem Lebensmittel fehlt der Wert: " : "Bei diesen Lebensmitteln fehlt der Wert: ",
+        ...namen,
+        ". Die Summe zeigt nur, was bekannt ist."
+      )
+    );
+  }
+  return teile;
+}
+
+// ---------------------------------------------------------------------------
+// Bereich "Lebensmittel"
+// ---------------------------------------------------------------------------
+
+let lmUhr = null;
+let lmBearbeiteId = null;
+
+let gezeigteSuche = null; // der Suchtext, zu dem die Liste auf der Seite gehört
+let gezeigteListe = ""; // und was die App zuletzt dafür geliefert hat
+let listenAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Seite ändern.
+
+/** Holt die Liste der Lebensmittel und zeigt sie an. "still": siehe tagLaden. */
+async function lebensmittelLaden(still = false) {
+  const suche = $("lm-suche").value;
+  const nummer = ++listenAnfrage;
+  let antwort;
+  try {
+    antwort = await api("GET", `/api/lebensmittel?suche=${encodeURIComponent(suche)}`);
+  } catch (fehler) {
+    if (nummer === listenAnfrage) listeNichtGeladen(suche);
+    throw fehler; // die Meldung dazu zeigt, wer lebensmittelLaden aufgerufen hat
+  }
+  if (nummer !== listenAnfrage) return; // eine neuere Anfrage ist schon unterwegs
+  if ($("lm-suche").value !== suche) return; // inzwischen weitergetippt
+  if (!antwort.ok) {
+    listeNichtGeladen(suche);
+    if (!still) zeigeMeldung(antwort.inhalt.fehler || "Die Liste konnte nicht geladen werden.", true);
+    return;
+  }
+  const liste = antwort.inhalt.lebensmittel || [];
+  const inhalt = JSON.stringify(liste);
+  if (gezeigteSuche === suche && gezeigteListe === inhalt) return; // nichts Neues: Seite so lassen
+  gezeigteSuche = suche;
+  gezeigteListe = inhalt;
+  if (liste.length === 0) {
+    const text = suche.trim()
+      ? `Kein Lebensmittel passt zu „${suche.trim()}“.`
+      : "Noch keine Lebensmittel. Leg dein erstes mit dem Plus an.";
+    $("lm-liste").replaceChildren(el("p", { klasse: "leer", text }));
+    return;
+  }
+  $("lm-liste").replaceChildren(el("ul", { klasse: "zeilen" }, ...liste.map(lebensmittelZeile)));
+}
+
+/** Unter einem neuen Suchtext dürfen nicht die Treffer einer anderen Suche stehen bleiben. */
+function listeNichtGeladen(suche) {
+  if ($("lm-suche").value !== suche || gezeigteSuche === suche) return;
+  gezeigteSuche = null;
+  gezeigteListe = "";
+  $("lm-liste").replaceChildren(
+    el("p", { klasse: "leer", text: "Die Liste konnte nicht geladen werden." })
+  );
+}
+
+/** Ein Lebensmittel: Name, Bezug und kcal. Aufgeklappt alle Werte und die beiden Knöpfe. */
+function lebensmittelZeile(lebensmittel) {
+  const kopf = [
+    el("span", { klasse: "name", text: lebensmittel.name }),
+    el("span", { klasse: "menge", text: lebensmittel.basis_text }),
+    kcalFeld(lebensmittel.werte.kcal === null ? "?" : lebensmittel.werte.kcal, true),
+  ];
+  const inhalt = [
+    werteListe((spalte) => einzelwert(spalte, lebensmittel.werte[spalte.feld])),
+    el(
+      "div",
+      { klasse: "knoepfe" },
+      el("button", {
+        type: "button",
+        klasse: "knopf",
+        text: "Bearbeiten",
+        "aria-label": `${lebensmittel.name} bearbeiten`,
+        onclick: () => lebensmittelFenster(lebensmittel),
+      }),
+      el("button", {
+        type: "button",
+        klasse: "knopf",
+        text: "Löschen",
+        "aria-label": `${lebensmittel.name} löschen`,
+        onclick: sicher(() => lebensmittelLoeschen(lebensmittel)),
+      })
+    ),
+  ];
+  return el("li", { klasse: "zeile" }, ...aufklappbar(`lm${lebensmittel.id}`, "zeilenkopf", kopf, inhalt));
+}
+
+const WERTE_TITEL = {
+  "100g": "Nährwerte pro 100 g",
+  "100ml": "Nährwerte pro 100 ml",
+  stueck: "Nährwerte pro Stück",
+};
+
+function basisTitelSetzen() {
+  const basis = $("lm-formular").elements.basis.value;
+  $("lm-werte-titel").textContent = WERTE_TITEL[basis] || "Nährwerte";
+}
+
+// Wurde das Fenster über das Plus einer Mahlzeit geöffnet, geht es nach dem Speichern dort weiter.
+let lmFuerMahlzeit = false;
+
+/**
+ * Öffnet das Formular: leer für ein neues Lebensmittel oder gefüllt zum Bearbeiten.
+ * fuerMahlzeit: Das Fenster "Lebensmittel hinzufügen" ist offen und wartet auf das neue Lebensmittel.
+ */
+function lebensmittelFenster(lebensmittel, fuerMahlzeit = false) {
+  const formular = $("lm-formular");
+  lmBearbeiteId = lebensmittel ? lebensmittel.id : null;
+  lmFuerMahlzeit = Boolean(fuerMahlzeit) && !lebensmittel;
+  $("lm-dialog-titel").textContent = lebensmittel ? "Lebensmittel bearbeiten" : "Neues Lebensmittel";
+  $("lm-hinweis-aendern").hidden = !lebensmittel;
+  formular.reset();
+  fehlerLeeren(formular);
+  fotoVergessen();
+  $("lm-foto").hidden = Boolean(lebensmittel); // Fotos gibt es nur beim Anlegen
+  if (lebensmittel) {
+    formular.elements.name.value = lebensmittel.name;
+    formular.elements.basis.value = lebensmittel.basis;
+    for (const spalte of SPALTEN) {
+      const wert = lebensmittel.werte[spalte.feld];
+      formular.elements[spalte.feld].value = wert === null ? "" : wert;
+    }
+  }
+  basisTitelSetzen();
+  $("dialog-lebensmittel").showModal();
+  formular.elements.name.focus();
+}
+
+beimAbsenden($("lm-formular"), async () => {
+  const formular = $("lm-formular");
+  const daten = { name: formular.elements.name.value, basis: formular.elements.basis.value };
+  for (const spalte of SPALTEN) daten[spalte.feld] = formular.elements[spalte.feld].value;
+
+  const neu = lmBearbeiteId === null;
+  const antwort = neu
+    ? await api("POST", "/api/lebensmittel", daten)
+    : await api("PUT", `/api/lebensmittel/${lmBearbeiteId}`, daten);
+  if (!antwort.ok) {
+    fehlerZeigen(formular, antwort.inhalt);
+    return;
+  }
+  const fuerMahlzeit = lmFuerMahlzeit && neu && $("dialog-hinzufuegen").open;
+  $("dialog-lebensmittel").close(); // dabei wird auch das Foto verworfen
+  if (fuerMahlzeit) {
+    await hzNeuesLebensmittel(antwort.inhalt.id);
+    return;
+  }
+  zeigeMeldung(neu ? "Lebensmittel angelegt." : "Änderung gespeichert.");
+  await lebensmittelLaden();
+});
+
+// ----- Nährwerte von einem Foto ablesen (nur beim Anlegen) -----
+//
+// Das Foto wird hier richtig gedreht und verkleinert und geht dann direkt an Claude
+// (siehe erkennung.js). Die Werte, die zurückkommen, füllen nur das Formular: Gespeichert
+// wird erst mit "Speichern". Das Foto wird nirgends abgelegt. Schließt sich das Fenster,
+// ist es weg.
+
+// So groß darf ein Foto für Claude höchstens sein. Größere verkleinert Claude selbst noch
+// einmal, und dabei ginge Schärfe verloren. Gezählt wird in Kästchen von 28 Pixeln.
+const FOTO_MAX_KANTE = 2576;
+const FOTO_MAX_BILDTEILE = 4784;
+const FOTO_KAESTCHEN = 28;
+const FOTO_MAX_BYTES = 60000000; // größere Dateien öffnet die App gar nicht erst
+
+let fotoLauf = 0; // laufende Nummer: Nur das zuletzt gewählte Foto darf das Formular füllen.
+let fotoGelesen = false; // Stehen gerade Werte von einem Foto im Formular?
+let fotoLaeuft = false; // Kamera oder Fotoauswahl sind offen, oder ein Foto wird gerade gelesen
+let pruefUhr = null;
+let pruefLauf = 0;
+
+/** Zeigt unter den Foto-Knöpfen, was gerade passiert. art: "laeuft", "gut", "achtung" oder "schlecht". */
+function fotoStand(text, art) {
+  const zeile = $("lm-foto-stand");
+  zeile.textContent = text || "";
+  zeile.className = `foto-stand ${art || ""}`.trim();
+  zeile.hidden = !text;
+}
+
+function fotoKnoepfeSperren(gesperrt) {
+  $("lm-foto-kamera").disabled = gesperrt;
+  $("lm-foto-wahl").disabled = gesperrt;
+}
+
+/** Entfernt die Markierungen und Hinweise, die von einem Foto stammen. */
+function fotoMarkenLeeren() {
+  const formular = $("lm-formular");
+  for (const feld of formular.querySelectorAll("input.markiert")) feld.classList.remove("markiert");
+  for (const zeile of formular.querySelectorAll(".foto-hinweis")) {
+    zeile.hidden = true;
+    zeile.textContent = "";
+  }
+  for (const spalte of SPALTEN) {
+    const tipp = $(`lm-tipp-${spalte.feld}`);
+    if (tipp) tipp.hidden = false;
+  }
+  $("lm-warnungen").hidden = true;
+  $("lm-warnungen").replaceChildren();
+}
+
+/** Verwirft das Foto und alles, was dazu angezeigt wird. Die Eingaben im Formular bleiben. */
+function fotoVergessen() {
+  fotoLauf += 1; // eine noch laufende Erkennung darf nichts mehr eintragen
+  pruefLauf += 1;
+  clearTimeout(pruefUhr);
+  fotoGelesen = false;
+  fotoLaeuft = false;
+  fotoStand("");
+  fotoKnoepfeSperren(false);
+  fotoMarkenLeeren();
+  $("lm-foto-ansicht").removeAttribute("src");
+  $("lm-foto-bild").hidden = true;
+  $("dialog-lebensmittel").classList.remove("mit-foto");
+  $("lm-datei-kamera").value = "";
+  $("lm-datei-wahl").value = "";
+}
+
+function fotoZeigen(adresse) {
+  $("lm-foto-ansicht").src = adresse;
+  $("lm-foto-bild").hidden = false;
+  $("dialog-lebensmittel").classList.add("mit-foto");
+}
+
+/**
+ * Vor einem neuen Foto: Was vom vorigen Foto eingetragen wurde, verschwindet, damit
+ * neben dem neuen Foto keine Werte vom alten stehen. Der Name bleibt.
+ * Was du von Hand eingetragen hast (ohne Foto), bleibt ebenfalls.
+ */
+function fotoWerteLeeren() {
+  if (!fotoGelesen) return;
+  const formular = $("lm-formular");
+  fotoGelesen = false;
+  pruefLauf += 1;
+  clearTimeout(pruefUhr);
+  fehlerLeeren(formular);
+  fotoMarkenLeeren();
+  for (const spalte of SPALTEN) formular.elements[spalte.feld].value = "";
+  for (const knopf of formular.elements.basis) knopf.checked = knopf.defaultChecked;
+  basisTitelSetzen();
+}
+
+/** Liest eine Datei als Text, mit dem der Browser ein Bild anzeigen kann (data:...). */
+function dateiLesen(datei) {
+  return new Promise((fertig, gescheitert) => {
+    const leser = new FileReader();
+    leser.onload = () => fertig(String(leser.result));
+    leser.onerror = () => gescheitert(leser.error || new Error("Die Datei war nicht lesbar."));
+    leser.readAsDataURL(datei);
+  });
+}
+
+/** Lässt den Browser das Bild öffnen. Er dreht es dabei so, wie es aufgenommen wurde. null: Er kann es nicht. */
+function bildOeffnen(adresse) {
+  return new Promise((fertig) => {
+    const bild = new Image();
+    bild.onload = () => fertig(bild.naturalWidth > 0 && bild.naturalHeight > 0 ? bild : null);
+    bild.onerror = () => fertig(null);
+    bild.src = adresse;
+  });
+}
+
+/** Die größte Größe mit denselben Seitenverhältnissen, die Claude nicht noch einmal verkleinert. */
+function fotoZielgroesse(breite, hoehe) {
+  let faktor = Math.min(1, FOTO_MAX_KANTE / Math.max(breite, hoehe));
+  for (;;) {
+    const b = Math.max(1, Math.floor(breite * faktor));
+    const h = Math.max(1, Math.floor(hoehe * faktor));
+    if (Math.ceil(b / FOTO_KAESTCHEN) * Math.ceil(h / FOTO_KAESTCHEN) <= FOTO_MAX_BILDTEILE) return [b, h];
+    faktor *= 0.99;
+  }
+}
+
+function zeichenflaeche(breite, hoehe) {
+  const flaeche = document.createElement("canvas");
+  flaeche.width = breite;
+  flaeche.height = hoehe;
+  const stift = flaeche.getContext("2d");
+  if (!stift) throw new Error("Hier lässt sich kein Bild zeichnen.");
+  stift.imageSmoothingEnabled = true;
+  stift.imageSmoothingQuality = "high";
+  return [flaeche, stift];
+}
+
+/**
+ * Verkleinert ein Bild und gibt es als JPEG zurück (data:image/jpeg;base64,...).
+ * Sehr große Fotos werden in Schritten halbiert: So bleibt kleine Schrift lesbar.
+ */
+function alsKleinesJpeg(bild) {
+  let quelle = bild;
+  let breite = bild.naturalWidth;
+  let hoehe = bild.naturalHeight;
+  const [zielBreite, zielHoehe] = fotoZielgroesse(breite, hoehe);
+  while (breite >= zielBreite * 2 && hoehe >= zielHoehe * 2) {
+    breite = Math.floor(breite / 2);
+    hoehe = Math.floor(hoehe / 2);
+    const [flaeche, stift] = zeichenflaeche(breite, hoehe);
+    stift.drawImage(quelle, 0, 0, breite, hoehe);
+    quelle = flaeche;
+  }
+  const [flaeche, stift] = zeichenflaeche(zielBreite, zielHoehe);
+  stift.fillStyle = "#ffffff"; // durchsichtige Stellen werden weiß
+  stift.fillRect(0, 0, zielBreite, zielHoehe);
+  stift.drawImage(quelle, 0, 0, zielBreite, zielHoehe);
+  return flaeche.toDataURL("image/jpeg", 0.9);
+}
+
+/**
+ * Macht das Foto fertig zum Abschicken: gedreht, verkleinert, als JPEG (data:image/jpeg;base64,...).
+ * null: Dieses Foto kann der Browser nicht lesen.
+ */
+async function fotoVorbereiten(datei) {
+  const bild = await bildOeffnen(await dateiLesen(datei));
+  if (!bild) return null;
+  const jpeg = alsKleinesJpeg(bild);
+  return jpeg.startsWith("data:image/jpeg;base64,") ? jpeg : null;
+}
+
+/** Trägt ein, was die App vom Foto abgelesen hat. Der Name bleibt, wie er ist: Den gibst du selbst ein. */
+function fotoEintragen(ergebnis) {
+  const formular = $("lm-formular");
+  fehlerLeeren(formular);
+  fotoMarkenLeeren();
+
+  for (const knopf of formular.elements.basis) knopf.checked = knopf.value === ergebnis.basis;
+  basisTitelSetzen();
+  if (ergebnis.basis_hinweis) {
+    $("lm-foto-basis").textContent = ergebnis.basis_hinweis;
+    $("lm-foto-basis").hidden = false;
+  }
+
+  for (const spalte of SPALTEN) {
+    const angabe = (ergebnis.felder || {})[spalte.feld] || { wert: "", hinweis: null };
+    const eingabe = formular.elements[spalte.feld];
+    eingabe.value = angabe.wert || "";
+    if (!angabe.hinweis) continue;
+    eingabe.classList.add("markiert");
+    const zeile = formular.querySelector(`[data-foto-hinweis="${spalte.feld}"]`);
+    zeile.textContent = angabe.hinweis;
+    zeile.hidden = false;
+    const tipp = $(`lm-tipp-${spalte.feld}`);
+    if (tipp) tipp.hidden = true; // der Hinweis vom Foto sagt schon, dass das Feld leer bleiben darf
+  }
+  warnungenZeigen(ergebnis.warnungen);
+  fotoGelesen = true;
+}
+
+function warnungenZeigen(warnungen) {
+  const kasten = $("lm-warnungen");
+  kasten.replaceChildren(
+    ...(warnungen || []).map((warnung) => el("p", { klasse: "warnung", text: warnung.text }))
+  );
+  kasten.hidden = kasten.children.length === 0;
+}
+
+/** Ein Foto wurde aufgenommen oder ausgewählt: vorbereiten, ablesen lassen, eintragen. */
+async function fotoGewaehlt(datei) {
+  const lauf = ++fotoLauf;
+  const abgeloest = () => lauf !== fotoLauf; // das Fenster wurde geschlossen oder ein neues Foto gewählt
+  const vonHand = " Du kannst die Werte auch von Hand eintragen.";
+  if (datei.size > FOTO_MAX_BYTES) {
+    fotoStand("Das Foto ist zu groß. Bitte nimm ein anderes." + vonHand, "schlecht");
+    return;
+  }
+  fotoKnoepfeSperren(true);
+  fotoWerteLeeren();
+  fotoStand("Das Foto wird vorbereitet …", "laeuft");
+  try {
+    let jpeg = null;
+    try {
+      jpeg = await fotoVorbereiten(datei);
+    } catch (fehler) {
+      console.error(fehler);
+    }
+    if (abgeloest()) return;
+    if (!jpeg) {
+      fotoStand("Dieses Foto kann die App nicht lesen. Bitte nimm ein anderes oder fotografiere die Tabelle neu." + vonHand, "schlecht");
+      return;
+    }
+    fotoZeigen(jpeg);
+    fotoStand("Das Foto wird gelesen. Das dauert ein paar Sekunden …", "laeuft");
+
+    const antwort = await api("POST", "/api/naehrwerte/erkennen", { bild: jpeg.slice(jpeg.indexOf(",") + 1) });
+    if (abgeloest()) return;
+    const { inhalt } = antwort;
+    if (!antwort.ok) {
+      fotoStand(inhalt.fehler + vonHand, "schlecht");
+      return;
+    }
+    if (!inhalt.erkannt) {
+      fotoStand(inhalt.meldung || "Auf dem Foto war keine Nährwerttabelle zu erkennen.", "achtung");
+      return;
+    }
+    fotoEintragen(inhalt);
+    fotoStand(
+      "Die Werte vom Foto sind eingetragen. Bitte vergleiche sie mit dem Foto und gib einen Namen ein. " +
+        "Gespeichert wird erst, wenn du auf „Speichern“ tippst.",
+      "gut"
+    );
+  } finally {
+    if (!abgeloest()) {
+      fotoLaeuft = false;
+      fotoKnoepfeSperren(false);
+    }
+  }
+}
+
+// Die beiden Knöpfe öffnen die Kamera oder die Auswahl des Geräts.
+for (const [knopf, eingabe] of [
+  ["lm-foto-kamera", "lm-datei-kamera"],
+  ["lm-foto-wahl", "lm-datei-wahl"],
+]) {
+  $(knopf).addEventListener("click", () => {
+    // Fehlt der Schlüssel oder das Internet, steht das gleich da und nicht erst nach dem Foto.
+    if (!schluesselDa) {
+      fotoStand("Dafür fehlt noch dein Schlüssel. Trag ihn unter „Einstellungen“ bei „Foto-Erkennung“ ein.", "achtung");
+      return;
+    }
+    if (navigator.onLine === false) {
+      fotoStand("Die Foto-Erkennung braucht Internet. Du kannst die Werte auch von Hand eintragen.", "achtung");
+      return;
+    }
+    // Die Kamera braucht viel Speicher. Manchmal lädt das iPhone die App danach neu:
+    // Dann ist wenigstens die angefangene Eingabe noch da.
+    fotoLaeuft = true;
+    eingabeAngefangen = true;
+    entwurfMerken();
+    $(eingabe).click();
+  });
+  $(eingabe).addEventListener("cancel", () => {
+    fotoLaeuft = false; // Kamera oder Auswahl wurden ohne Foto geschlossen
+  });
+  $(eingabe).addEventListener("change", () => {
+    const datei = $(eingabe).files && $(eingabe).files[0];
+    $(eingabe).value = ""; // damit dasselbe Foto noch einmal gewählt werden kann
+    if (datei) sicher(fotoGewaehlt)(datei);
+  });
+}
+
+// Schließt sich das Fenster (Speichern, Abbrechen oder Esc-Taste), wird das Foto verworfen.
+$("dialog-lebensmittel").addEventListener("close", fotoVergessen);
+
+/** Nach einem Foto: Solange korrigiert wird, prüft die App die Werte immer wieder gegen. */
+async function gegenprobe() {
+  if (!fotoGelesen) return;
+  const lauf = ++pruefLauf;
+  const formular = $("lm-formular");
+  const daten = {};
+  for (const spalte of SPALTEN) daten[spalte.feld] = formular.elements[spalte.feld].value;
+  const antwort = await api("POST", "/api/naehrwerte/pruefen", daten);
+  if (lauf !== pruefLauf || !fotoGelesen || !antwort.ok) return;
+  warnungenZeigen(antwort.inhalt.warnungen);
+}
+
+for (const spalte of SPALTEN) {
+  $(`lm-${spalte.feld}`).addEventListener("input", () => {
+    if (!fotoGelesen) return;
+    // Was du selbst eingibst, braucht keine Markierung mehr.
+    const eingabe = $(`lm-${spalte.feld}`);
+    eingabe.classList.remove("markiert");
+    const zeile = $("lm-formular").querySelector(`[data-foto-hinweis="${spalte.feld}"]`);
+    zeile.hidden = true;
+    zeile.textContent = "";
+    const tipp = $(`lm-tipp-${spalte.feld}`);
+    if (tipp) tipp.hidden = false;
+    clearTimeout(pruefUhr);
+    pruefUhr = setTimeout(() => gegenprobe().catch(() => {}), 400);
+  });
+}
+for (const knopf of $("lm-formular").elements.basis) {
+  knopf.addEventListener("change", () => {
+    // Wer die Bezugsgröße selbst wählt, braucht den Hinweis vom Foto dazu nicht mehr.
+    $("lm-foto-basis").hidden = true;
+    $("lm-foto-basis").textContent = "";
+  });
+}
+
+async function lebensmittelLoeschen(lebensmittel) {
+  const ja = await fragen(
+    "Lebensmittel löschen?",
+    `„${lebensmittel.name}“ (${lebensmittel.basis_text}) wird aus deiner Liste gelöscht. ` +
+      "Schon eingetragene Tage bleiben, wie sie sind.",
+    "Löschen"
+  );
+  if (!ja) return;
+  const antwort = await api("DELETE", `/api/lebensmittel/${lebensmittel.id}`);
+  if (!antwort.ok && antwort.status !== 404) {
+    zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    return;
+  }
+  zeigeMeldung("Lebensmittel gelöscht.");
+  await lebensmittelLaden();
+}
+
+// ---------------------------------------------------------------------------
+// Bereich "Einstellungen": Kalorienziel, Makros, Tageswerte, Backup und Schlüssel
+// ---------------------------------------------------------------------------
+
+const MAKRO_FELDER = ["kohlenhydrate", "eiweiss", "fett"];
+const GRENZEN_FELDER = ["zucker", "ballaststoffe"]; // die beiden Tageswerte in Gramm
+let einstellungenStand = null; // was die App zuletzt zu den Einstellungen geliefert hat
+
+/**
+ * Holt die Einstellungen und zeigt sie an.
+ * voraus: Der Bereich ist noch gar nicht zu sehen und wird nur schon gefüllt.
+ * gespeichert: Eben wurden die "makros" oder die "grenzen" gespeichert. Ihre Felder zeigen
+ *   jetzt den gespeicherten Stand. Was in den anderen Feldern getippt ist, bleibt stehen.
+ */
+async function einstellungenLaden({ voraus = false, gespeichert = "" } = {}) {
+  const antwort = await api("GET", "/api/einstellungen");
+  if (!voraus && zustand.seite !== "einstellungen") return; // inzwischen woanders
+  if (!antwort.ok) {
+    if (!voraus) {
+      zeigeMeldung(antwort.inhalt.fehler || "Die Einstellungen konnten nicht geladen werden.", true);
+    }
+    return;
+  }
+  const einstellungen = antwort.inhalt;
+  // Getipptes, das noch nicht gespeichert ist, wird nicht überschrieben.
+  const makrosBehalten = gespeichert !== "makros" && makrosGeaendert();
+  const grenzenBehalten = gespeichert !== "grenzen" && grenzenGeaendert();
+  einstellungenStand = einstellungen;
+  // Damit das Fenster "Kalorienziel" auch von hier aus das jetzige Ziel kennt.
+  if (zustand.seite === "einstellungen") {
+    zielStand = { aktuelles_ziel: einstellungen.kalorienziel, heute: einstellungen.heute };
+  }
+
+  const hatZiel = Boolean(einstellungen.kalorienziel);
+  $("es-ziel").textContent = hatZiel
+    ? `${einstellungen.kalorienziel} kcal pro Tag`
+    : "Du hast noch kein Kalorienziel eingegeben.";
+  $("es-ziel-aendern").textContent = hatZiel ? "Ziel ändern" : "Ziel eingeben";
+  $("es-ziel-aendern").classList.toggle("haupt", !hatZiel);
+  $("ma-ohne-ziel").hidden = hatZiel;
+
+  if (!makrosBehalten) {
+    fehlerLeeren($("ma-formular"));
+    for (const makro of einstellungen.makros) {
+      $(`ma-${makro.feld}`).value = makro.prozent;
+    }
+  }
+  prozentwerteAnsehen("ma");
+  if (!grenzenBehalten) {
+    fehlerLeeren($("gr-formular"));
+    for (const feld of GRENZEN_FELDER) $(`gr-${feld}`).value = einstellungen.grenzen[feld] || "";
+  }
+  schluesselZeigen((await api("GET", "/api/schluessel")).inhalt);
+  backupZeigen((await api("GET", "/api/backup")).inhalt);
+}
+
+/**
+ * Zählt die drei Prozentwerte zusammen und zeigt, was sie in Gramm ergeben: "ma" sind die Felder
+ * in den Einstellungen, "st" die der Ersteinrichtung. Speichern geht nur, wenn es zusammen genau
+ * 100 % sind. Geprüft und verbindlich gerechnet wird beim Speichern noch einmal.
+ */
+function prozentwerteAnsehen(vorsilbe) {
+  const werte = {};
+  for (const feld of MAKRO_FELDER) {
+    const text = $(`${vorsilbe}-${feld}`).value.trim();
+    werte[feld] = /^[0-9]{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) : null;
+  }
+  const alleDa = MAKRO_FELDER.every((feld) => werte[feld] !== null);
+  const summe = alleDa ? MAKRO_FELDER.reduce((bisher, feld) => bisher + werte[feld], 0) : null;
+
+  let text = "Bitte in alle drei Felder eine ganze Zahl von 0 bis 100 eintragen.";
+  if (summe === 100) text = "Zusammen: 100 %. Das passt.";
+  else if (summe !== null && summe < 100) text = `Zusammen: ${summe} %. Es fehlen ${100 - summe} %.`;
+  else if (summe !== null) text = `Zusammen: ${summe} %. Das sind ${summe - 100} % zu viel.`;
+  $(`${vorsilbe}-summe`).textContent = text;
+  $(`${vorsilbe}-summe`).classList.toggle("passt", summe === 100);
+  $(`${vorsilbe}-speichern`).disabled = summe !== 100;
+
+  let ziel = einstellungenStand && einstellungenStand.kalorienziel;
+  if (vorsilbe === "st") ziel = /^[1-9][0-9]{0,4}$/.test($("st-kcal").value.trim()) ? $("st-kcal").value.trim() : null;
+  for (const makro of (einstellungenStand && einstellungenStand.makros) || []) {
+    const prozent = werte[makro.feld];
+    $(`${vorsilbe}-gramm-${makro.feld}`).textContent =
+      ziel && prozent !== null
+        ? `ergibt ${Math.round((Number(ziel) * prozent) / 100 / makro.kcal_pro_gramm)} g am Tag`
+        : "";
+  }
+}
+
+beimAbsenden($("ma-formular"), async () => {
+  const daten = {};
+  for (const feld of MAKRO_FELDER) daten[feld] = $(`ma-${feld}`).value;
+  const antwort = await api("PUT", "/api/makro-anteile", daten);
+  if (!antwort.ok) {
+    fehlerZeigen($("ma-formular"), antwort.inhalt);
+    return;
+  }
+  zeigeMeldung("Makro-Ziele gespeichert. Sie gelten ab heute.");
+  await einstellungenLaden({ gespeichert: "makros" });
+  await vorausladen(); // damit "Tag" und "Nährwerte" die neuen Ziele schon kennen
+});
+
+// Zucker und Ballaststoffe: die beiden Tageswerte in Gramm.
+beimAbsenden($("gr-formular"), async () => {
+  const daten = {};
+  for (const feld of GRENZEN_FELDER) daten[feld] = $(`gr-${feld}`).value;
+  const antwort = await api("PUT", "/api/grenzen", daten);
+  if (!antwort.ok) {
+    fehlerZeigen($("gr-formular"), antwort.inhalt);
+    return;
+  }
+  zeigeMeldung("Gespeichert. Es gilt ab heute.");
+  await einstellungenLaden({ gespeichert: "grenzen" });
+  await vorausladen();
+});
+
+// ----- Schlüssel für die Foto-Erkennung -----
+
+let schluesselDa = false;
+
+/** Zeigt, ob ein Schlüssel gespeichert ist. Zu sehen sind davon nur die letzten vier Zeichen. */
+function schluesselZeigen({ vorhanden, ende }) {
+  schluesselDa = vorhanden;
+  $("sl-da").hidden = !vorhanden;
+  $("sl-formular").hidden = vorhanden;
+  $("sl-verdeckt").textContent = vorhanden ? `sk-ant-••••••••${ende}` : "";
+}
+
+beimAbsenden($("sl-formular"), async () => {
+  const antwort = await api("PUT", "/api/schluessel", { schluessel: $("sl-schluessel").value });
+  if (!antwort.ok) {
+    fehlerZeigen($("sl-formular"), antwort.inhalt);
+    return;
+  }
+  fehlerLeeren($("sl-formular"));
+  $("sl-formular").reset();
+  $("sl-schluessel").blur(); // schließt die Tastatur
+  schluesselZeigen(antwort.inhalt);
+  zeigeMeldung("Schlüssel gespeichert.");
+});
+
+async function schluesselLoeschen() {
+  const ja = await fragen(
+    "Schlüssel löschen?",
+    "Er wird von diesem Gerät gelöscht. Fotos lesen kann die App erst wieder mit einem neuen Schlüssel.",
+    "Löschen"
+  );
+  if (!ja) return;
+  schluesselZeigen((await api("DELETE", "/api/schluessel")).inhalt);
+  zeigeMeldung("Schlüssel gelöscht.");
+}
+
+// ----- Backup -----
+
+/** Zeigt in den Einstellungen, wann zuletzt gesichert wurde, und erinnert auf der Seite "Tag" daran. */
+function backupZeigen({ letztes, faellig, tage }) {
+  $("bk-stand").textContent = letztes
+    ? `Letztes Backup: ${DATUM_OHNE_WOCHENTAG.format(new Date(letztes))}`
+    : "Du hast noch kein Backup gespeichert.";
+  $("erinnerung").hidden = !faellig;
+  $("erinnerung-text").textContent =
+    tage === null ? "Du hast noch kein Backup gespeichert." : `Dein letztes Backup ist ${tage} Tage alt.`;
+}
+
+/** Hat das Gerät zugesagt, die Daten nicht von selbst zu löschen? */
+function dauerhaftZeigen({ zugesagt }) {
+  $("bk-dauerhaft").textContent =
+    zugesagt === false
+      ? "Dieser Browser sagt nicht zu, die Daten dauerhaft aufzuheben. Speichere deshalb regelmäßig ein Backup."
+      : "";
+}
+
+function backupFehler(text) {
+  $("bk-fehler").textContent = text;
+  $("bk-fehler").hidden = !text;
+}
+
+/** Ohne Teilen-Menü (am Rechner) wird die Datei heruntergeladen. */
+function herunterladen(datei) {
+  const adresse = URL.createObjectURL(datei);
+  const verweis = el("a", { href: adresse, download: datei.name });
+  document.body.append(verweis);
+  verweis.click();
+  verweis.remove();
+  setTimeout(() => URL.revokeObjectURL(adresse), 60000);
+}
+
+let backupLaeuft = false; // solange das Teilen-Menü offen ist, öffnet sich kein zweites
+
+/** Baut die Backup-Datei und öffnet das Teilen-Menü. Dort lässt sie sich in iCloud Drive ablegen. */
+async function backupSpeichern() {
+  if (backupLaeuft) return;
+  backupLaeuft = true;
+  try {
+    await backupTeilen();
+  } finally {
+    backupLaeuft = false;
+  }
+}
+
+async function backupTeilen() {
+  backupFehler("");
+  const antwort = await api("POST", "/api/backup/erstellen");
+  if (!antwort.ok) {
+    zeigeMeldung(antwort.inhalt.fehler, true);
+    return;
+  }
+  const { name, text, erstellt } = antwort.inhalt;
+  // Manche Geräte teilen keine Dateien mit der Endung .json. Dann geht dieselbe Datei als .txt.
+  const dateien = [
+    new File([text], name, { type: "application/json" }),
+    new File([text], name.replace(/json$/, "txt"), { type: "text/plain" }),
+  ];
+  const teilbar = MIT_FINGER && navigator.canShare && dateien.find((datei) => navigator.canShare({ files: [datei] }));
+  if (teilbar) {
+    try {
+      await navigator.share({ files: [teilbar] });
+    } catch (fehler) {
+      if (fehler.name !== "AbortError") {
+        console.error(fehler);
+        zeigeMeldung("Das Teilen-Menü ließ sich nicht öffnen. Bitte tippe noch einmal.", true);
+      }
+      return; // abgebrochen: Das zählt nicht als Backup.
+    }
+  } else {
+    herunterladen(dateien[0]);
+  }
+  backupZeigen((await api("POST", "/api/backup/gespeichert", { erstellt })).inhalt);
+  zeigeMeldung("Backup gespeichert.");
+}
+
+const wieViele = (anzahl, eines, viele) => (anzahl === 1 ? `1 ${eines}` : `${anzahl} ${viele}`);
+const inhaltText = ({ lebensmittel, eintraege }) =>
+  `${lebensmittel} Lebensmittel und ${wieViele(eintraege, "Eintrag", "Einträge")}`;
+
+/** Lädt eine Backup-Datei. Vorher wird sie geprüft, und die App fragt nach. */
+async function backupLaden(datei) {
+  backupFehler("");
+  const imStart = $("dialog-start").open;
+  const melden = (text) => (imStart ? fehlerZeigen($("st-formular"), { fehler: text }) : backupFehler(text));
+  const text = await datei.text();
+  const ansicht = await api("POST", "/api/backup/ansehen", { text });
+  if (!ansicht.ok) {
+    melden(ansicht.inhalt.fehler);
+    return;
+  }
+  const { erstellt, backup, jetzt } = ansicht.inhalt;
+  const vom = `Das Backup vom ${DATUM_LANG.format(new Date(erstellt))} enthält ${inhaltText(backup)}.`;
+  const ja = await fragen(
+    "Backup laden?",
+    jetzt.lebensmittel + jetzt.eintraege > 0
+      ? `${vom} Es ersetzt alles, was jetzt in der App steht: ${inhaltText(jetzt)}, dazu Mahlzeiten und Ziele.`
+      : `${vom} Auch deine Mahlzeiten und Ziele kommen daraus.`,
+    "Backup laden"
+  );
+  if (!ja) return;
+  const antwort = await api("POST", "/api/backup/laden", { text });
+  if (antwort.ok) neuLaden("Backup geladen.");
+  else melden(antwort.inhalt.fehler);
+}
+
+// ---------------------------------------------------------------------------
+// Beim ersten Öffnen: auf den Home-Bildschirm legen, Ziel und Verteilung eingeben
+// ---------------------------------------------------------------------------
+
+/** Wartet, bis ein Fenster wieder zu ist. */
+const geschlossen = (fenster) =>
+  new Promise((weiter) => {
+    fenster.addEventListener("close", weiter, { once: true });
+  });
+
+/**
+ * In Safari selbst hat die App einen anderen Speicher als über das Symbol auf dem Home-Bildschirm.
+ * Damit nichts am falschen Ort landet, zeigt sie dort zuerst, wie man sie installiert.
+ */
+async function installierenZeigen() {
+  if (!AM_IPHONE || ALS_APP) return;
+  $("dialog-installieren").showModal();
+  await geschlossen($("dialog-installieren"));
+}
+
+/** Fragt beim allerersten Öffnen nach Kalorienziel und Verteilung. */
+async function ersteinrichtung() {
+  const { ok, inhalt } = await api("GET", "/api/einrichten");
+  if (!ok) zeigeMeldung("Die App kommt gerade nicht an ihren Speicher. Bitte schließ sie und öffne sie noch einmal.", true);
+  if (!ok || inhalt.fertig) return;
+  for (const makro of einstellungenStand.makros) $(`st-${makro.feld}`).value = makro.prozent;
+  prozentwerteAnsehen("st");
+  $("dialog-start").showModal();
+  await geschlossen($("dialog-start"));
+  await anzeigen();
+  await vorausladen();
+}
+
+beimAbsenden($("st-formular"), async () => {
+  const daten = { kcal: $("st-kcal").value };
+  for (const feld of MAKRO_FELDER) daten[feld] = $(`st-${feld}`).value;
+  const antwort = await api("POST", "/api/einrichten", daten);
+  if (antwort.ok) $("dialog-start").close();
+  else fehlerZeigen($("st-formular"), antwort.inhalt);
+});
+
+async function einrichtenSpaeter() {
+  const antwort = await api("POST", "/api/einrichten", { spaeter: true });
+  if (antwort.ok) $("dialog-start").close();
+  else fehlerZeigen($("st-formular"), antwort.inhalt);
+}
+
+// ---------------------------------------------------------------------------
+// Wieder geöffnet: neuer Tag, aktuelle Daten, neue Version
+// ---------------------------------------------------------------------------
+
+let aktiverTag = heute(); // der Tag, an dem die App zuletzt zu sehen war
+let letzterTakt = Date.now(); // wann zuletzt nachgesehen wurde (siehe ganz unten)
+let zuletztAufgewacht = 0;
+let tagWartet = false; // Ein neuer Tag hat begonnen, aber eine Eingabe ist noch offen.
+let fassungWartet = false; // Es gibt eine neue Version, aber eine Eingabe ist noch offen.
+
+/** Die Adresse, die zu dem gehört, was gerade zu sehen ist. */
+function adresseVonHier() {
+  return zeigtTag() ? `#${zustand.seite}/${zustand.datum}` : `#${zustand.seite}`;
+}
+
+/** Wurde bei den Makro-Zielen etwas getippt, das noch nicht gespeichert ist? */
+function makrosGeaendert() {
+  if (zustand.seite !== "einstellungen" || !einstellungenStand) return false;
+  return einstellungenStand.makros.some(
+    (makro) => $(`ma-${makro.feld}`).value.trim() !== String(makro.prozent)
+  );
+}
+
+/** Dasselbe für Ballaststoffe und Zucker. */
+function grenzenGeaendert() {
+  if (zustand.seite !== "einstellungen" || !einstellungenStand) return false;
+  return GRENZEN_FELDER.some(
+    (feld) => $(`gr-${feld}`).value.trim() !== (einstellungenStand.grenzen[feld] || "")
+  );
+}
+
+/** Wurde in den Einstellungen etwas getippt, das noch nicht gespeichert ist? */
+function einstellungenGeaendert() {
+  return makrosGeaendert() || grenzenGeaendert() || $("sl-schluessel").value !== "";
+}
+
+/** Solange eine Eingabe offen ist, wird nichts neu geladen, was sie überschreiben könnte. */
+function eingabeLaeuft() {
+  return Boolean(document.querySelector("dialog[open]")) || einstellungenGeaendert();
+}
+
+/** Die App ist wieder zu sehen, zum Beispiel nach einer Nacht im Hintergrund. */
+async function aufgewacht() {
+  if (Date.now() - zuletztAufgewacht < 1500) return; // manche Geräte melden es doppelt
+  zuletztAufgewacht = Date.now();
+  letzterTakt = Date.now();
+  if (heute() !== aktiverTag) {
+    aktiverTag = heute();
+    tagWartet = true;
+  }
+  if (eingabeLaeuft()) {
+    if ($("dialog-hinzufuegen").open) hzTagZeigen();
+  } else {
+    if (tagWartet) aufHeute();
+    await anzeigen();
+    await vorausladen();
+  }
+  fassungPruefen();
+  await nachholen();
+}
+
+/**
+ * Füllt auch die Bereiche, die gerade nicht zu sehen sind. So stehen „Lebensmittel“ und
+ * „Einstellungen“ beim Antippen sofort da.
+ */
+async function vorausladen() {
+  try {
+    if (!zeigtTag()) await tagLaden(true);
+    if (zustand.seite !== "lebensmittel") await lebensmittelLaden(true);
+    if (zustand.seite !== "einstellungen") await einstellungenLaden({ voraus: true });
+  } catch (fehler) {
+    // Dann wird der Bereich eben erst beim Antippen gefüllt.
+  }
+}
+
+/** Zeigt ab jetzt den heutigen Tag. Der Bereich (zum Beispiel „Lebensmittel“) bleibt. */
+function aufHeute() {
+  tagWartet = false;
+  zustand.datum = heute();
+  if (zeigtTag()) history.replaceState(null, "", adresseVonHier());
+}
+
+/** Holt nach, was wegen einer offenen Eingabe warten musste: den neuen Tag und die neue Version. */
+async function nachholen() {
+  if (!(tagWartet || fassungWartet) || eingabeLaeuft() || unterwegs > 0) return;
+  if (tagWartet) {
+    aufHeute();
+    if (!fassungWartet) {
+      await anzeigen();
+      zeigeMeldung("Ein neuer Tag hat begonnen.");
+    }
+  }
+  if (fassungWartet) fassungUebernehmen();
+}
+
+// ----- Neue Versionen -----
+//
+// Die Dateien der App liegen auf dem Gerät. Darum kümmert sich sw.js im Hintergrund: Es holt eine
+// neue Version aus dem Internet und legt sie bereit. Übernommen wird sie, sobald keine Eingabe
+// offen ist. Deine Daten liegen woanders und bleiben dabei, wie sie sind.
+
+let dienst = null; // die Verbindung zu sw.js
+
+async function dienstStarten() {
+  if (!("serviceWorker" in navigator)) return;
+  let vonHierGesteuert = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    // Beim allerersten Öffnen übernimmt sw.js nur die Seite, die schon da ist. Danach heißt es: neue Version.
+    if (vonHierGesteuert) {
+      fassungWartet = true;
+      sicher(nachholen)();
+    }
+    vonHierGesteuert = true;
+  });
+  dienst = await navigator.serviceWorker.register("sw.js", { updateViaCache: "none" });
+  const bereit = () => {
+    if (!dienst.waiting || !navigator.serviceWorker.controller) return;
+    fassungWartet = true;
+    sicher(nachholen)();
+  };
+  const beobachten = () => {
+    const neuer = dienst.installing;
+    if (neuer) neuer.addEventListener("statechange", bereit);
+  };
+  dienst.addEventListener("updatefound", beobachten);
+  beobachten();
+  bereit();
+  await navigator.serviceWorker.ready;
+  await versionZeigen();
+}
+
+/** Fragt im Internet nach, ob es eine neuere Version gibt. Ohne Internet passiert nichts. */
+function fassungPruefen() {
+  if (dienst) dienst.update().catch(() => {});
+}
+
+/** Lässt die bereitliegende Version übernehmen. Ist das geschehen, wird die Seite neu geladen. */
+function fassungUebernehmen() {
+  if (dienst && dienst.waiting) dienst.waiting.postMessage("uebernehmen");
+  else neuLaden();
+}
+
+/** Ganz unten in den Einstellungen steht, welche Version gerade läuft. */
+async function versionZeigen() {
+  const name = (await caches.keys()).find((eines) => eines.startsWith("ernaehrung-"));
+  $("es-version").textContent = name ? `Version ${name.replace("ernaehrung-", "")}` : "";
+}
+
+const WEITER = "ernaehrung-weiter";
+
+/** Lädt die Seite neu und bleibt dabei, wo sie gerade ist. `meldung` erscheint danach. */
+function neuLaden(meldung = "") {
+  fassungWartet = false;
+  merkzettel.schreiben("sessionStorage", WEITER, { tag: heute(), meldung });
+  location.reload();
+}
+
+/**
+ * Womit die App beginnt. Das Symbol auf dem Home-Bildschirm merkt sich die Adresse, unter der
+ * es angelegt wurde, manchmal samt Datum. Beim Öffnen gilt aber immer der heutige Tag.
+ */
+function startOrt() {
+  const weiter = merkzettel.lesen("sessionStorage", WEITER);
+  merkzettel.loeschen("sessionStorage", WEITER);
+  if (weiter && weiter.meldung) zeigeMeldung(weiter.meldung);
+  if (weiter && weiter.tag === heute()) return; // eben selbst neu geladen
+  if (ALS_APP && location.hash) history.replaceState(null, "", location.pathname);
+}
+
+// ---------------------------------------------------------------------------
+// Angefangene Eingaben merken
+// ---------------------------------------------------------------------------
+//
+// Das iPhone beendet Apps im Hintergrund, wenn es Speicher braucht, und lädt sie beim
+// nächsten Öffnen neu. Damit dabei nichts verloren geht, merkt sich das Gerät, welches
+// Fenster offen war und was darin stand. Nach dem Speichern oder Abbrechen ist der
+// Merkzettel leer. Ein Foto wird nie gemerkt.
+
+const ENTWURF = "ernaehrung-entwurf";
+const ENTWURF_HOECHSTENS = 36 * 60 * 60 * 1000; // älter wird nicht wieder geöffnet
+let entwurfUhr = null;
+let entwurfWartet = true; // Beim Start ist noch nachzusehen, ob es einen gibt.
+let entwurfWirdGeholt = false;
+let eingabeAngefangen = false; // Wurde in einem offenen Fenster schon etwas getippt oder gewählt?
+
+function entwurfMerken() {
+  clearTimeout(entwurfUhr);
+  if (entwurfWartet) return;
+  const fenster = [...document.querySelectorAll("dialog[open]:not([data-ohne-entwurf])")];
+  const makros = makrosGeaendert()
+    ? Object.fromEntries(MAKRO_FELDER.map((feld) => [feld, $(`ma-${feld}`).value]))
+    : null;
+  const grenzen = grenzenGeaendert()
+    ? Object.fromEntries(GRENZEN_FELDER.map((feld) => [feld, $(`gr-${feld}`).value]))
+    : null;
+  if (fenster.length === 0) eingabeAngefangen = false;
+  if (!eingabeAngefangen && !makros && !grenzen) {
+    merkzettel.loeschen("localStorage", ENTWURF); // auch ein leeres Fenster ist es nicht wert
+    return;
+  }
+  const felder = {};
+  for (const eines of fenster) {
+    felder[eines.id] = {};
+    for (const eingabe of eines.querySelectorAll("input")) {
+      if (eingabe.type === "file" || (eingabe.type === "radio" && !eingabe.checked)) continue;
+      felder[eines.id][eingabe.name || eingabe.id] = eingabe.value;
+    }
+  }
+  merkzettel.schreiben("localStorage", ENTWURF, {
+    zeit: Date.now(),
+    heute: hzGeoeffnetAm && $("dialog-hinzufuegen").open ? hzGeoeffnetAm : heute(),
+    seite: zustand.seite,
+    datum: zustand.datum,
+    felder,
+    makros,
+    grenzen,
+    hzLebensmittel: hzLebensmittel && hzLebensmittel.id,
+    lmBearbeiteId,
+    lmFuerMahlzeit,
+    fotoLaeuft,
+    mgEintrag: mgEintrag && mgEintrag.id,
+    nmMahlzeit: nmMahlzeit && nmMahlzeit.id,
+  });
+}
+
+/** Nach dem Start: Öffnet das Fenster wieder, in dem zuletzt etwas angefangen war. */
+async function entwurfHolen() {
+  if (!entwurfWartet || entwurfWirdGeholt || eingabeLaeuft()) return;
+  entwurfWirdGeholt = true;
+  try {
+    await entwurfAufnehmen();
+  } finally {
+    entwurfWirdGeholt = false;
+  }
+}
+
+async function entwurfAufnehmen() {
+  const entwurf = merkzettel.lesen("localStorage", ENTWURF);
+  if (!entwurf || Date.now() - entwurf.zeit > ENTWURF_HOECHSTENS) {
+    entwurfWartet = false;
+    entwurfMerken(); // räumt einen alten Merkzettel weg
+    return;
+  }
+  // Dieselbe Ansicht wie vorher, denn das Fenster gehört zu diesem Tag.
+  zustand.seite = entwurf.seite;
+  zustand.datum = istDatum(entwurf.datum) ? entwurf.datum : heute();
+  history.replaceState(null, "", adresseVonHier());
+  await anzeigen();
+  if (entwurf.heute !== heute()) tagWartet = true; // danach geht es mit dem neuen Tag weiter
+  eingabeAngefangen = true;
+  try {
+    await entwurfOeffnen(entwurf);
+  } finally {
+    entwurfWartet = false;
+    entwurfMerken();
+  }
+}
+
+async function entwurfOeffnen(entwurf) {
+  const felder = entwurf.felder || {};
+  const fuellen = (fenster, namen) => {
+    for (const name of namen) {
+      const wert = (felder[fenster] || {})[name];
+      const eingabe = $(fenster).querySelector(`input[name="${name}"]:not([type="radio"])`);
+      if (eingabe && wert !== undefined) eingabe.value = wert;
+    }
+  };
+  const lebensmittelMit = async (nummer) => {
+    const antwort = await api("GET", "/api/lebensmittel?suche=");
+    return (antwort.inhalt.lebensmittel || []).find((eines) => eines.id === nummer) || null;
+  };
+
+  if (entwurf.makros && zustand.seite === "einstellungen") {
+    for (const feld of MAKRO_FELDER) $(`ma-${feld}`).value = entwurf.makros[feld];
+    prozentwerteAnsehen("ma");
+  }
+  if (entwurf.grenzen && zustand.seite === "einstellungen") {
+    for (const feld of GRENZEN_FELDER) $(`gr-${feld}`).value = entwurf.grenzen[feld];
+  }
+  if (felder["dialog-hinzufuegen"]) {
+    hinzufuegenOeffnen({ id: Number(felder["dialog-hinzufuegen"].mahlzeit) });
+    hzGeoeffnetAm = entwurf.heute;
+    hzTagZeigen();
+    const gewaehlt = entwurf.hzLebensmittel ? await lebensmittelMit(entwurf.hzLebensmittel) : null;
+    if (gewaehlt) {
+      hzSchritt(gewaehlt);
+      fuellen("dialog-hinzufuegen", ["menge"]);
+    } else if (felder["dialog-hinzufuegen"]["hz-suche"]) {
+      $("hz-suche").value = felder["dialog-hinzufuegen"]["hz-suche"];
+      await hzSuchen();
+    }
+  }
+  if (felder["dialog-lebensmittel"]) {
+    const bearbeitet = entwurf.lmBearbeiteId ? await lebensmittelMit(entwurf.lmBearbeiteId) : null;
+    if (!entwurf.lmBearbeiteId || bearbeitet) {
+      lebensmittelFenster(bearbeitet, entwurf.lmFuerMahlzeit);
+      fuellen("dialog-lebensmittel", ["name", ...SPALTEN.map((spalte) => spalte.feld)]);
+      const basis = felder["dialog-lebensmittel"].basis;
+      for (const knopf of $("lm-formular").elements.basis) knopf.checked = knopf.value === basis;
+      basisTitelSetzen();
+      if (entwurf.fotoLaeuft) {
+        fotoStand(
+          "Das iPhone hat die App zwischendurch neu geladen, dabei ging das Foto verloren. Bitte nimm es noch einmal auf.",
+          "achtung"
+        );
+      }
+    }
+  }
+  if (felder["dialog-menge"] && tagStand) {
+    const eintrag = tagStand.mahlzeiten
+      .flatMap((mahlzeit) => mahlzeit.eintraege)
+      .find((einer) => einer.id === entwurf.mgEintrag);
+    if (eintrag) {
+      mengeOeffnen(eintrag);
+      fuellen("dialog-menge", ["menge"]);
+    }
+  }
+  if (felder["dialog-ziel"]) {
+    zielOeffnen();
+    fuellen("dialog-ziel", ["kcal"]);
+  }
+  if (felder["dialog-mahlzeiten"]) await mahlzeitenOeffnen();
+  if (felder["dialog-name"] && $("dialog-mahlzeiten").open) {
+    const mahlzeit = mzListe.find((eine) => eine.id === entwurf.nmMahlzeit) || null;
+    if (mahlzeit || !entwurf.nmMahlzeit) {
+      nameOeffnen(mahlzeit);
+      fuellen("dialog-name", ["name"]);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bildschirmtastatur: Feld und Speichern-Knopf bleiben sichtbar
+// ---------------------------------------------------------------------------
+//
+// Am iPhone legt sich die Tastatur einfach über die Seite. Darum misst die App, welcher Teil
+// frei bleibt, und gibt ihn an stil.css weiter: Die Fenster stehen dann genau dort.
+
+/** oben, unten: wie viele Pixel am oberen und unteren Rand gerade nicht zu sehen sind. */
+function sichtAnwenden(oben, unten) {
+  const wurzel = document.documentElement;
+  const warOffen = wurzel.classList.contains("tastatur");
+  const offen = unten > 120; // weniger ist keine Tastatur, sondern zum Beispiel eine Leiste des Browsers
+  wurzel.classList.toggle("tastatur", offen);
+  wurzel.style.setProperty("--sicht-oben", offen ? `${Math.round(oben)}px` : "0px");
+  wurzel.style.setProperty("--sicht-unten", offen ? `${Math.round(unten)}px` : "0px");
+  if (offen) feldFreihalten();
+  // Nach dem Schließen lässt iOS die feste Leiste manchmal zu hoch stehen. Das rückt sie zurecht.
+  else if (warOffen) window.scrollTo(window.scrollX, window.scrollY);
+}
+
+function sichtMessen() {
+  const sicht = window.visualViewport;
+  if (!sicht || sicht.scale > 1.05) {
+    sichtAnwenden(0, 0); // mit zwei Fingern vergrößert: Dann bleibt alles, wo es ist.
+    return;
+  }
+  const ganz = document.documentElement.clientHeight;
+  sichtAnwenden(Math.max(0, sicht.offsetTop), Math.max(0, ganz - sicht.offsetTop - sicht.height));
+}
+
+/** Rückt das Feld, in das gerade getippt wird, in den freien Bereich über Tastatur und Knöpfen. */
+function feldFreihalten() {
+  const feld = document.activeElement;
+  if (!feld || feld.tagName !== "INPUT") return;
+  if (!document.documentElement.classList.contains("tastatur")) return;
+  const platz = feld.getBoundingClientRect();
+  const fenster = feld.closest("dialog");
+  if (fenster) {
+    const rahmen = fenster.getBoundingClientRect();
+    const knoepfe = fenster.querySelector(".dialog-knoepfe");
+    const unten = rahmen.bottom - (knoepfe ? knoepfe.offsetHeight : 0) - 10;
+    const oben = rahmen.top + 36; // darüber steht noch die Beschriftung des Felds
+    if (platz.bottom > unten) fenster.scrollTop += platz.bottom - unten;
+    else if (platz.top < oben) fenster.scrollTop -= oben - platz.top;
+    return;
+  }
+  const formular = feld.closest("form");
+  const knoepfe = formular && formular.querySelector(".formular-knoepfe");
+  const verdeckt = parseFloat(document.documentElement.style.getPropertyValue("--sicht-unten")) || 0;
+  const unten = document.documentElement.clientHeight - verdeckt - (knoepfe ? knoepfe.offsetHeight + 18 : 0) - 10;
+  if (platz.bottom > unten) window.scrollBy(0, platz.bottom - unten);
+}
+
+// ---------------------------------------------------------------------------
+// Knöpfe verbinden und starten
+// ---------------------------------------------------------------------------
+
+for (const bereich of BEREICHE) {
+  $(`reiter-${bereich}`).addEventListener("click", () => geheZu(bereich));
+}
+$("es-ziel-aendern").addEventListener("click", zielOeffnen);
+for (const feld of MAKRO_FELDER) {
+  $(`ma-${feld}`).addEventListener("input", () => prozentwerteAnsehen("ma"));
+  $(`st-${feld}`).addEventListener("input", () => prozentwerteAnsehen("st"));
+}
+$("st-kcal").addEventListener("input", () => prozentwerteAnsehen("st"));
+$("st-spaeter").addEventListener("click", sicher(einrichtenSpaeter));
+$("dialog-start").addEventListener("cancel", (ereignis) => ereignis.preventDefault()); // Esc-Taste am Rechner
+
+$("sl-loeschen").addEventListener("click", sicher(schluesselLoeschen));
+
+// Backup: speichern aus den Einstellungen oder über die Erinnerung, laden auch bei der Ersteinrichtung
+$("bk-speichern").addEventListener("click", sicher(backupSpeichern));
+$("erinnerung-speichern").addEventListener("click", sicher(backupSpeichern));
+for (const [knopf, eingabe] of [
+  ["bk-laden", "bk-datei"],
+  ["st-backup", "st-datei"],
+]) {
+  $(knopf).addEventListener("click", () => $(eingabe).click());
+  $(eingabe).addEventListener("change", () => {
+    const datei = $(eingabe).files && $(eingabe).files[0];
+    $(eingabe).value = ""; // damit dieselbe Datei noch einmal gewählt werden kann
+    if (datei) sicher(backupLaden)(datei);
+  });
+}
+
+// Der runde Plus-Knopf am Handy legt im Bereich "Lebensmittel" ein neues Lebensmittel an.
+$("plus").addEventListener("click", () => {
+  if (zustand.seite === "lebensmittel") lebensmittelFenster(null);
+});
+
+// Die eigenen Mahlzeiten bearbeiten
+$("mahlzeiten-bearbeiten").addEventListener("click", sicher(mahlzeitenOeffnen));
+$("mz-neu").addEventListener("click", () => nameOeffnen(null));
+for (const punkt of $("ef-formular").elements.eintraege) {
+  punkt.addEventListener("change", efAuswahlZeigen);
+}
+
+// Blättern: Der Bereich bleibt, "Tag" oder "Nährwerte".
+$("tag-zurueck").addEventListener("click", () => geheZu(zustand.seite, verschieben(zustand.datum, -1)));
+$("tag-vor").addEventListener("click", () => geheZu(zustand.seite, verschieben(zustand.datum, 1)));
+$("tag-heute").addEventListener("click", () => geheZu(zustand.seite, heute()));
+$("tag-kopieren").addEventListener("click", kopierenOeffnen);
+$("ziel-aendern").addEventListener("click", zielOeffnen);
+
+// Antippen des Datums öffnet den Kalender des Geräts. Mit dem Finger wird das Datumsfeld selbst
+// getroffen: Es liegt dann unsichtbar über dem Datum. Den Befehl showPicker() übergeht Safari am
+// iPhone nämlich, ohne einen Fehler zu melden (https://bugs.webkit.org/show_bug.cgi?id=261703).
+if (MIT_FINGER) {
+  $("datumswahl").classList.add("direkt");
+  $("datum-wahl").removeAttribute("aria-hidden");
+  $("datum-wahl").removeAttribute("tabindex");
+  $("datum-knopf").setAttribute("aria-hidden", "true");
+  $("datum-knopf").tabIndex = -1;
+}
+$("datum-knopf").addEventListener("click", () => {
+  const eingabe = $("datum-wahl");
+  try {
+    eingabe.showPicker();
+  } catch (fehler) {
+    // Ältere Browser kennen das nicht: Dann wird das Datumsfeld selbst sichtbar.
+    eingabe.classList.add("sichtbar");
+    eingabe.removeAttribute("aria-hidden");
+    eingabe.removeAttribute("tabindex");
+    eingabe.setAttribute("aria-label", "Datum auswählen");
+    eingabe.focus();
+  }
+});
+for (const art of ["input", "change"]) {
+  $("datum-wahl").addEventListener(art, () => {
+    const wahl = $("datum-wahl").value;
+    if (istDatum(wahl) && wahl !== zustand.datum) geheZu(zustand.seite, wahl);
+  });
+}
+
+$("lm-neu").addEventListener("click", () => lebensmittelFenster(null));
+$("lm-suche").addEventListener("input", () => {
+  clearTimeout(lmUhr);
+  lmUhr = setTimeout(sicher(lebensmittelLaden), 150);
+});
+for (const knopf of $("lm-formular").elements.basis) {
+  knopf.addEventListener("change", basisTitelSetzen);
+}
+
+// Sicherheitsfrage: "Abbrechen" und die Eingabetaste auf dem Ja-Knopf
+$("fr-nein").addEventListener("click", () => $("dialog-frage").close("nein"));
+$("fr-formular").addEventListener("submit", (ereignis) => {
+  ereignis.preventDefault();
+  $("dialog-frage").close("ja");
+});
+
+// "Abbrechen" in allen anderen Fenstern
+for (const knopf of document.querySelectorAll("[data-schliessen]")) {
+  knopf.addEventListener("click", () => knopf.closest("dialog").close());
+}
+
+window.addEventListener("hashchange", () => {
+  if (document.querySelector("dialog[open]")) {
+    // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen,
+    // bleibt die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet.
+    history.replaceState(null, "", adresseVonHier());
+    return;
+  }
+  sicher(anzeigen)();
+});
+
+// Zurück in der App: neuer Tag, neuester Stand, neue Version. Beim Verlassen: Eingaben merken.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") sicher(aufgewacht)();
+  else entwurfMerken();
+});
+window.addEventListener("pageshow", (ereignis) => {
+  if (ereignis.persisted) sicher(aufgewacht)();
+});
+window.addEventListener("online", fassungPruefen);
+window.addEventListener("pagehide", entwurfMerken);
+
+// Angefangene Eingaben: Nach jeder Änderung und wenn ein Fenster zugeht, stimmt der Merkzettel wieder.
+for (const art of ["input", "change"]) {
+  document.addEventListener(art, (ereignis) => {
+    if (ereignis.target.closest && ereignis.target.closest("dialog")) eingabeAngefangen = true;
+    clearTimeout(entwurfUhr);
+    entwurfUhr = setTimeout(entwurfMerken, 300);
+  });
+}
+for (const fenster of document.querySelectorAll("dialog")) {
+  fenster.addEventListener("close", entwurfMerken);
+}
+
+// Bildschirmtastatur
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", sichtMessen);
+  window.visualViewport.addEventListener("scroll", sichtMessen);
+}
+document.addEventListener("focusin", () => requestAnimationFrame(feldFreihalten));
+
+// Alle paar Sekunden: Hat ein neuer Tag begonnen? Ist etwas nachzuholen?
+const NACHSEHEN_ALLE_MS = 3000;
+let takte = 0;
+setInterval(() => {
+  if (document.visibilityState !== "visible") return;
+  // Eine lange Lücke heißt: Das Gerät hat geschlafen, und die App ist gerade wieder aufgewacht.
+  const geschlafen = Date.now() - letzterTakt > 60000;
+  letzterTakt = Date.now();
+  if (geschlafen) {
+    sicher(aufgewacht)();
+    return;
+  }
+  aktiverTag = heute(); // wer die App über Mitternacht benutzt, bleibt beim gezeigten Tag
+  takte += 1;
+  if (takte % 1200 === 0) fassungPruefen(); // etwa einmal in der Stunde
+  entwurfMerken(); // ist kein Fenster mehr offen, wird der Merkzettel spätestens jetzt leer
+  sicher(nachholen)();
+  if (!document.querySelector("dialog[open]")) kopfZeigen(); // nach Mitternacht wird aus "Heute" von selbst "Gestern"
+}, NACHSEHEN_ALLE_MS);
+
+sichtMessen();
+startOrt();
+sicher(async () => {
+  await anzeigen();
+  await vorausladen();
+  await installierenZeigen();
+  await ersteinrichtung();
+  await entwurfHolen();
+  dauerhaftZeigen((await api("POST", "/api/dauerhaft")).inhalt);
+})();
+dienstStarten().catch((fehler) => console.error(fehler)); // ohne ihn läuft die App auch, nur nicht ohne Internet
