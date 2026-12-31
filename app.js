@@ -335,11 +335,9 @@ function adresseLesen() {
 
 function geheZu(seite, datum) {
   const ziel = MIT_DATUM.includes(seite) ? `#${seite}/${datum || zustand.datum}` : `#${seite}`;
-  if (location.hash === ziel) {
-    sicher(anzeigen)();
-  } else {
-    location.hash = ziel; // löst "hashchange" aus, dort wird angezeigt
-  }
+  if (location.hash !== ziel) location.hash = ziel; // damit das Wischen zur vorigen Ansicht stimmt
+  // Gleich hier anzeigen. Erst auf "hashchange" zu warten, ist beim Antippen zu spüren.
+  sicher(anzeigen)();
 }
 
 /** Schreibt einen Text nur, wenn er sich geändert hat. So bleibt die Seite ruhig. */
@@ -2774,7 +2772,13 @@ function feldFreihalten() {
 // ---------------------------------------------------------------------------
 
 for (const bereich of BEREICHE) {
-  $(`reiter-${bereich}`).addEventListener("click", () => geheZu(bereich));
+  const reiter = $(`reiter-${bereich}`);
+  // Mit dem Finger wechselt der Bereich schon beim Aufsetzen, so wie in anderen iPhone-Apps, und
+  // nicht erst beim Loslassen. Maus, Tastatur und Vorleseprogramme melden sich über "click".
+  reiter.addEventListener("pointerdown", (ereignis) => {
+    if (ereignis.pointerType === "touch" && ereignis.isPrimary && zustand.seite !== bereich) geheZu(bereich);
+  });
+  reiter.addEventListener("click", () => geheZu(bereich));
 }
 $("es-ziel-aendern").addEventListener("click", zielOeffnen);
 for (const feld of MAKRO_FELDER) {
@@ -2873,6 +2877,7 @@ for (const knopf of document.querySelectorAll("[data-schliessen]")) {
 }
 
 window.addEventListener("hashchange", () => {
+  if (location.hash === adresseVonHier()) return; // steht schon da (siehe geheZu)
   if (document.querySelector("dialog[open]")) {
     // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen,
     // bleibt die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet.
