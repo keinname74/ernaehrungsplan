@@ -122,17 +122,31 @@ const WERTE = SPALTEN.slice(1);
 // ---------------------------------------------------------------------------
 
 let meldungsUhr = null;
+let meldungsOrt = null; // Eine Meldung mit Knopf gehört zu der Ansicht, in der sie erschienen ist.
 
-/** Zeigt unten kurz eine Meldung an. */
-function zeigeMeldung(text, schlecht) {
+/** Zeigt unten kurz eine Meldung an, auf Wunsch mit einem Knopf: { text, tun }. */
+function zeigeMeldung(text, schlecht, knopf = null) {
   const kasten = $("meldung");
   kasten.textContent = text;
+  if (knopf) {
+    const antippen = () => {
+      meldungAusblenden();
+      knopf.tun();
+    };
+    kasten.append(el("button", { type: "button", text: knopf.text, onclick: antippen }));
+  }
   kasten.classList.toggle("schlecht", Boolean(schlecht));
+  kasten.classList.toggle("mit-knopf", Boolean(knopf));
   kasten.hidden = false;
+  meldungsOrt = knopf ? adresseVonHier() : null;
   clearTimeout(meldungsUhr);
-  meldungsUhr = setTimeout(() => {
-    kasten.hidden = true;
-  }, schlecht ? 7000 : 3000);
+  meldungsUhr = setTimeout(meldungAusblenden, schlecht || knopf ? 7000 : 3000);
+}
+
+function meldungAusblenden() {
+  clearTimeout(meldungsUhr);
+  meldungsOrt = null;
+  $("meldung").hidden = true;
 }
 
 /**
@@ -443,6 +457,7 @@ function kopfZeigen() {
 
 async function anzeigen() {
   adresseLesen();
+  if (meldungsOrt && meldungsOrt !== adresseVonHier()) meldungAusblenden(); // "Rückgängig" gilt nur für den Tag davor
   document.body.dataset.seite = zustand.seite;
   for (const bereich of BEREICHE) {
     const aktiv = bereich === zustand.seite;
@@ -593,6 +608,7 @@ function tagZuklappen() {
 let gezeigterTag = null; // der Tag, dessen Einträge gerade auf der Seite stehen
 let gezeigterTagInhalt = ""; // und was die App zuletzt für diesen Tag geliefert hat
 let tagStand = null; // dasselbe zum Nachschlagen, zum Beispiel welche Mahlzeiten es gibt
+let vortagStand = null; // der Tag davor, aber nur, wenn es von dort etwas zu übernehmen gibt
 let tagAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Seite ändern.
 
 /** Die eigenen Mahlzeiten in ihrer Reihenfolge, je mit Nummer und Name. Entfernte gehören nicht dazu. */
@@ -641,8 +657,10 @@ async function tagLaden(still = false) {
   const nummer = ++tagAnfrage;
 
   let antwort;
+  let davor = null;
   try {
     antwort = await api("GET", `/api/tag/${datum}`);
+    if (antwort.ok) davor = await vortagHolen(antwort.inhalt);
   } catch (fehler) {
     if (nummer === tagAnfrage) tagNichtGeladen(datum);
     throw fehler; // die Meldung dazu zeigt, wer tagLaden aufgerufen hat
@@ -655,7 +673,8 @@ async function tagLaden(still = false) {
     return;
   }
   const tag = antwort.inhalt;
-  const inhalt = JSON.stringify(tag);
+  vortagStand = davor;
+  const inhalt = JSON.stringify([tag, davor !== null]);
   if (gezeigterTag === datum && gezeigterTagInhalt === inhalt) return; // nichts Neues: Seite so lassen
   // Bei einem anderen Tag ist wieder alles zugeklappt: "Details", die Summen der Mahlzeiten
   // und die Einträge. Am selben Tag bleibt offen, was offen ist, auch wenn die Seite ihre
@@ -668,6 +687,7 @@ async function tagLaden(still = false) {
   naehrwerteZeigen(tag);
   $("mahlzeiten").replaceChildren(...tag.mahlzeiten.map(mahlzeitZeigen));
   $("tag-kopieren").disabled = tag.anzahl_eintraege === 0;
+  $("gestern-uebernehmen").hidden = davor === null;
   gezeigterTag = datum;
   gezeigterTagInhalt = inhalt;
 }
@@ -678,6 +698,7 @@ function tagNichtGeladen(datum) {
   gezeigterTag = null;
   gezeigterTagInhalt = "";
   tagStand = null;
+  vortagStand = null;
   for (const kachel of ["kalorienziel", "nw-tag"]) {
     $(kachel).replaceChildren(el("p", { klasse: "leer", text: "Dieser Tag konnte nicht geladen werden." }));
   }
@@ -686,6 +707,7 @@ function tagNichtGeladen(datum) {
   $("tagessumme").replaceChildren();
   $("mahlzeiten").replaceChildren();
   $("tag-kopieren").disabled = true;
+  $("gestern-uebernehmen").hidden = true;
 }
 
 // ----- Kalorien: ganz oben und am größten steht, was übrig ist -----
@@ -1182,11 +1204,73 @@ async function eintragEntfernen(mahlzeit, eintrag) {
   await tagLaden();
 }
 
+// ----- Das kleine Menü zu den drei Punkten: "Tag kopieren" und "Mahlzeiten bearbeiten" -----
+
+/** Öffnet das Menü gleich unter den Punkten. Weit unten auf dem Bildschirm steht es darüber. */
+function menueOeffnen() {
+  const menue = $("dialog-menue");
+  const punkte = $("mahlzeiten-menue").getBoundingClientRect();
+  const { clientWidth: breite, clientHeight: hoehe } = document.documentElement;
+  const darueber = punkte.bottom > hoehe - 220; // darunter wäre nicht genug Platz bis zur Leiste
+  menue.classList.toggle("darueber", darueber);
+  menue.style.top = `${window.scrollY + (darueber ? punkte.top - 4 : punkte.bottom + 4)}px`;
+  menue.style.right = `${breite - $("mahlzeiten").getBoundingClientRect().right}px`;
+  menue.showModal();
+  $("mahlzeiten-menue").setAttribute("aria-expanded", "true");
+}
+
+// ----- Von gestern übernehmen -----
+
+const eintraegeText = (anzahl) => (anzahl === 1 ? "1 Eintrag" : `${anzahl} Einträge`);
+
+/**
+ * Holt den Tag davor, wenn es von dort etwas zu übernehmen gibt: Dort ist etwas eingetragen und am
+ * angezeigten Tag noch nichts. Sonst ist das Ergebnis null.
+ */
+async function vortagHolen(tag) {
+  if (tag.anzahl_eintraege > 0) return null;
+  const antwort = await api("GET", `/api/tag/${verschieben(tag.datum, -1)}`);
+  return antwort.ok && antwort.inhalt.anzahl_eintraege > 0 ? antwort.inhalt : null;
+}
+
+/** Kopiert alles vom Tag davor auf den angezeigten, noch leeren Tag. */
+async function gesternUebernehmen() {
+  const quelle = vortagStand;
+  const ziel = zustand.datum;
+  const antwort = await api("POST", `/api/tag/${quelle.datum}/kopieren`, { ziel });
+  if (antwort.status === 409 && antwort.inhalt.entfernte_mahlzeiten) {
+    // Eine Mahlzeit von gestern gibt es nicht mehr. Wohin ihre Einträge sollen, fragt "Tag kopieren".
+    kopierenOeffnen(quelle);
+    return;
+  }
+  await tagLaden();
+  if (antwort.ok) rueckgaengigAnbieten(ziel);
+  else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+}
+
+/** Zeigt nach dem Übernehmen kurz "Rückgängig". */
+function rueckgaengigAnbieten(datum) {
+  if (!tagStand || tagStand.datum !== datum) return; // inzwischen weitergeblättert
+  // Übernommen wird nur auf einen leeren Tag. Was jetzt dort steht, ist also genau das Übernommene.
+  const nummern = tagStand.mahlzeiten.flatMap((mahlzeit) => mahlzeit.eintraege.map((eintrag) => eintrag.id));
+  const zuruecknehmen = async () => {
+    const antwort = await api("POST", "/api/eintraege/entfernen", { nummern });
+    if (antwort.ok) zeigeMeldung("Rückgängig gemacht.");
+    else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    await tagLaden();
+  };
+  zeigeMeldung(`${eintraegeText(nummern.length)} übernommen.`, false, { text: "Rückgängig", tun: sicher(zuruecknehmen) });
+}
+
 // ----- Tag kopieren -----
 
-function kopierenOeffnen() {
-  $("kp-text").textContent = `Alle Einträge von ${datumLang(zustand.datum)} werden kopiert.`;
-  $("kp-ziel").value = verschieben(zustand.datum, 1);
+let kpTag = null; // der Tag, der kopiert wird
+
+/** Kopiert wird der angezeigte Tag oder, wenn beim Übernehmen eine Frage offen ist, der Tag davor. */
+function kopierenOeffnen(tag = tagStand) {
+  kpTag = tag;
+  $("kp-text").textContent = `Alle Einträge von ${datumLang(tag.datum)} werden kopiert.`;
+  $("kp-ziel").value = verschieben(tag.datum, 1);
   fehlerLeeren($("kp-formular"));
   $("kp-wohin").replaceChildren(); // keine Antworten von einem anderen Tag stehen lassen
   wohinFragen();
@@ -1201,7 +1285,7 @@ function kopierenOeffnen() {
 function wohinFragen() {
   const formular = $("kp-formular");
   const ziele = meineMahlzeiten();
-  const entfernte = (tagStand ? tagStand.mahlzeiten : []).filter((mahlzeit) => mahlzeit.entfernt);
+  const entfernte = kpTag.mahlzeiten.filter((mahlzeit) => mahlzeit.entfernt);
   const teile = entfernte.map((mahlzeit) => {
     const anzahl = mahlzeit.eintraege.length;
     const name = `wohin-${mahlzeit.id}`;
@@ -1222,7 +1306,7 @@ function wohinFragen() {
 
 beimAbsenden($("kp-formular"), async () => {
   const formular = $("kp-formular");
-  const quelle = zustand.datum;
+  const quelle = kpTag.datum;
   const ziel = $("kp-ziel").value;
   // Für jede entfernte Mahlzeit: in welche Mahlzeit ihre Einträge kommen sollen.
   const wohin = {};
@@ -1237,6 +1321,7 @@ beimAbsenden($("kp-formular"), async () => {
     // Es fehlt noch eine Antwort, wohin die Einträge aus einer entfernten Mahlzeit sollen.
     // Nichts wurde kopiert. Die Fragen werden auf den neuesten Stand gebracht und markiert.
     await tagLaden(true);
+    kpTag = [tagStand, vortagStand].find((tag) => tag && tag.datum === quelle) || kpTag;
     wohinFragen();
     const felder = {};
     for (const mahlzeit of antwort.inhalt.entfernte_mahlzeiten) {
@@ -1267,10 +1352,15 @@ beimAbsenden($("kp-formular"), async () => {
     return;
   } else {
     $("dialog-kopieren").close();
+    if (quelle !== zustand.datum && ziel === zustand.datum) {
+      // Das war "Von gestern übernehmen" mit einer Frage dazwischen. Der Tag war leer und bleibt zu sehen.
+      await tagLaden();
+      rueckgaengigAnbieten(ziel);
+      return;
+    }
   }
 
-  const kopiert = antwort.inhalt.kopiert;
-  zeigeMeldung(`${kopiert === 1 ? "1 Eintrag" : `${kopiert} Einträge`} kopiert auf ${datumLang(ziel)}.`);
+  zeigeMeldung(`${eintraegeText(antwort.inhalt.kopiert)} kopiert auf ${datumLang(ziel)}.`);
   geheZu("tag", ziel);
 });
 
@@ -2964,8 +3054,34 @@ for (const punkt of $("ef-formular").elements.eintraege) {
 $("tag-zurueck").addEventListener("click", () => geheZu(zustand.seite, verschieben(zustand.datum, -1)));
 $("tag-vor").addEventListener("click", () => geheZu(zustand.seite, verschieben(zustand.datum, 1)));
 $("tag-heute").addEventListener("click", () => geheZu(zustand.seite, heute()));
-$("tag-kopieren").addEventListener("click", kopierenOeffnen);
+$("tag-kopieren").addEventListener("click", () => kopierenOeffnen());
 $("ziel-aendern").addEventListener("click", zielOeffnen);
+
+// Das Menü zu den drei Punkten geht zu, sobald darin etwas gewählt oder daneben getippt wird. Es ist
+// zuerst dran (true), damit es schon weg ist, wenn sich das gewählte Fenster öffnet.
+$("mahlzeiten-menue").addEventListener("click", menueOeffnen);
+$("dialog-menue").addEventListener(
+  "click",
+  (ereignis) => {
+    if (ereignis.target === $("dialog-menue") || ereignis.target.closest("button")) $("dialog-menue").close();
+  },
+  true
+);
+$("dialog-menue").addEventListener("close", () => $("mahlzeiten-menue").setAttribute("aria-expanded", "false"));
+window.addEventListener("resize", () => $("dialog-menue").close()); // die Punkte stehen dann woanders
+
+$("gestern-uebernehmen").addEventListener(
+  "click",
+  sicher(async () => {
+    const zeile = $("gestern-uebernehmen");
+    zeile.disabled = true; // doppeltes Antippen zählt nur einmal
+    try {
+      await gesternUebernehmen();
+    } finally {
+      zeile.disabled = false;
+    }
+  })
+);
 
 // Antippen des Datums öffnet den Kalender des Geräts. Mit dem Finger wird das Datumsfeld selbst
 // getroffen: Es liegt dann unsichtbar über dem Datum. Den Befehl showPicker() übergeht Safari am
@@ -3038,7 +3154,10 @@ for (const fenster of document.querySelectorAll("dialog.flaeche")) {
   fenster.addEventListener("click", (ereignis) => {
     if (ereignis.target === fenster && AM_HANDY.matches) sicher(zurueck)(fenster);
   });
-  // Beim Wischen auf der Fläche bleibt die Seite dahinter stehen.
+}
+
+// Beim Wischen auf einer Fläche oder dem kleinen Menü bleibt die Seite dahinter stehen.
+for (const fenster of document.querySelectorAll("dialog.flaeche, dialog.menue")) {
   fenster.addEventListener(
     "touchmove",
     (ereignis) => {
@@ -3054,6 +3173,7 @@ $("hz-schritt-menge").addEventListener("click", (ereignis) => {
 
 window.addEventListener("hashchange", () => {
   if (location.hash === adresseVonHier()) return; // steht schon da (siehe geheZu)
+  $("dialog-menue").close();
   if (document.querySelector("dialog[open]")) {
     // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen, bleibt
     // die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet. Eine ganze Seite
@@ -3068,8 +3188,12 @@ window.addEventListener("hashchange", () => {
 
 // Zurück in der App: neuer Tag, neuester Stand, neue Version. Beim Verlassen: Eingaben merken.
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") sicher(aufgewacht)();
-  else entwurfMerken();
+  if (document.visibilityState === "visible") {
+    sicher(aufgewacht)();
+    return;
+  }
+  $("dialog-menue").close();
+  entwurfMerken();
 });
 window.addEventListener("pageshow", (ereignis) => {
   if (ereignis.persisted) sicher(aufgewacht)();

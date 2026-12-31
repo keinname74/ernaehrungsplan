@@ -142,11 +142,13 @@
             <!-- Lebensmittel kommen über das Plus bei der jeweiligen Mahlzeit dazu. -->
             <header class="reihe">
               <h2 id="titel-mahlzeiten">Mahlzeiten</h2>
-              <div class="paar">
-                <button type="button" class="knopf" id="tag-kopieren">Tag kopieren</button>
-                <button type="button" class="knopf" id="mahlzeiten-bearbeiten">Bearbeiten</button>
-              </div>
+              <!-- Die drei Punkte stehen genau über den Plus-Knöpfen. Ihr Menü ist "dialog-menue" weiter unten. -->
+              <button type="button" class="rund punkte" id="mahlzeiten-menue" aria-label="Mehr zu den Mahlzeiten" aria-haspopup="dialog" aria-expanded="false">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/></svg>
+              </button>
             </header>
+            <!-- Nur an einem leeren Tag, und nur, wenn am Tag davor etwas eingetragen ist -->
+            <button type="button" class="gestern" id="gestern-uebernehmen" hidden>Von gestern übernehmen</button>
             <div class="stapel" id="mahlzeiten"></div>
           </section>
         </div>
@@ -312,6 +314,20 @@
     <symbol id="z-zurueck" viewBox="0 0 24 24"><path d="M11 6l-6 6 6 6M5.5 12H19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="z-zu" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
+
+  <!-- Das kleine Menü zu den drei Punkten bei "Mahlzeiten". app.js stellt es gleich daneben. -->
+  <dialog id="dialog-menue" class="menue" data-ohne-entwurf aria-label="Mahlzeiten">
+    <div class="menue-liste" tabindex="-1" autofocus>
+      <button type="button" id="tag-kopieren">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M11 8.5h6.5A2.5 2.5 0 0 1 20 11v6.5a2.5 2.5 0 0 1-2.5 2.5H11a2.5 2.5 0 0 1-2.5-2.5V11A2.5 2.5 0 0 1 11 8.5zM5 15.2a2.5 2.5 0 0 1-1-2V6.5A2.5 2.5 0 0 1 6.5 4h6.7a2.5 2.5 0 0 1 2 1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Tag kopieren
+      </button>
+      <button type="button" id="mahlzeiten-bearbeiten">
+        <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.5 19.5h3.6L19 8.6 15.4 5 4.5 15.9zM13.4 7l3.6 3.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Mahlzeiten bearbeiten
+      </button>
+    </div>
+  </dialog>
 
   <!-- Die Fenster. Am Rechner sind alle ein Fenster, am Handy gibt es drei Arten (siehe stil.css):
        class="seite"    eine ganze Seite: Formulare und Listen. Oben Zurück-Pfeil, Titel und Speichern.

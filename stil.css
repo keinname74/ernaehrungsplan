@@ -27,6 +27,7 @@
   --akzent-tinte: #ffffff;
   --akzent-spur: #d3eadd;
   --akzent-hauch: rgba(10, 133, 72, 0.07);
+  --akzent-auf-tinte: #27c877; /* Meldungen sind umgekehrt gefärbt, darum steht hier das Grün für dunkel */
   --kohlenhydrate: #f2a600;
   --kohlenhydrate-spur: #f8e7bd;
   --eiweiss: #257de0;
@@ -77,6 +78,7 @@
     --akzent-tinte: #06240f;
     --akzent-spur: #153826;
     --akzent-hauch: rgba(39, 200, 119, 0.1);
+    --akzent-auf-tinte: #087a41;
     --kohlenhydrate: #d28e05;
     --kohlenhydrate-spur: #3a2c0c;
     --eiweiss: #338ced;
@@ -333,6 +335,9 @@ input.datum-eingabe.sichtbar[type="date"] {
     background-image: linear-gradient(var(--beruehrt), var(--beruehrt));
   }
 
+  .menue button:hover:not(:disabled) { background-color: var(--beruehrt); }
+
+  .gestern:hover,
   .zeilenkopf:hover .name,
   .mahlzeit-kopf:hover .name,
   .mz-name:hover span { text-decoration: underline; }
@@ -597,16 +602,38 @@ input.datum-eingabe.sichtbar[type="date"] {
   margin-right: auto;
   font-size: 22px;
   font-weight: 800;
+  line-height: 32px;
   letter-spacing: -0.02em;
 }
 
-/* Zwei gleich große Knöpfe neben der Überschrift. Am Handy stehen sie in voller Breite darunter. */
-.paar {
-  flex: 1 1 100%;
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 8px;
+/* Die drei Punkte neben der Überschrift: grau, ohne Grund und genau über den Plus-Knöpfen. Sie sind höher als
+   die Überschrift. Damit die Zeile nicht größer wird, ragen sie oben und unten gleich weit hinaus. */
+.punkte {
+  margin: -6px 12px -6px 0;
+  background-color: transparent;
+  color: var(--tinte-2);
+}
+
+.punkte[aria-expanded="true"] { background-color: var(--beruehrt); }
+
+/* "Von gestern übernehmen": eine leise Zeile gleich unter der Überschrift. Zum Antippen ist sie höher als der
+   Text. Was übersteht, gleichen die Außenabstände aus. */
+.gestern {
+  justify-self: start;
+  margin: -20px 0 -11px;
+  padding: 11px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--tinte-2);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+  text-align: left;
+}
+
+.gestern:focus-visible {
+  border-radius: 10px;
+  outline-offset: -4px;
 }
 
 /* Unter dem Letzten in der Kachel ist immer gleich viel Platz, egal ob etwas eingetragen oder aufgeklappt ist. */
@@ -1442,6 +1469,49 @@ dialog legend,
 form > .fehler,
 dialog [data-fehler="allgemein"] { margin-top: 12px; }
 
+/* Das kleine Menü zu den drei Punkten. Wo es steht, legt app.js fest. Daneben tippen schließt es. */
+dialog.menue {
+  position: absolute;
+  inset: auto;
+  width: max-content;
+  max-height: none;
+  margin: 0;
+  border: 1px solid var(--linie);
+  border-radius: 18px;
+  overflow: hidden;
+  animation: einblenden 120ms ease-out;
+}
+
+dialog.menue.darueber { transform: translateY(-100%); }
+
+dialog.menue::backdrop { background: transparent; }
+
+.menue-liste {
+  padding: 6px;
+  outline: none;
+}
+
+.menue button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background-color: transparent;
+  font-weight: 600;
+  text-align: left;
+}
+
+.menue svg {
+  flex: 0 0 auto;
+  color: var(--tinte-2);
+}
+
+.menue button:focus-visible { outline-offset: -3px; }
+
 /* Am Rechner steht oben nur der Titel, und die Knöpfe stehen unten. Am Handy ist es umgekehrt
    (siehe weiter unten bei "Handy und Tablet"). */
 .kopf-weg,
@@ -1806,6 +1876,30 @@ dialog h2:focus { outline: none; }
   font-weight: 700;
   box-shadow: var(--schwebe);
   transform: translateX(-50%);
+}
+
+/* Eine Meldung mit Knopf, zum Beispiel "Rückgängig" */
+.meldung.mit-knopf {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 2px 18px;
+}
+
+.meldung button {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--akzent-auf-tinte);
+  font-weight: 800;
+}
+
+.meldung button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -5px;
 }
 
 /* Eine Meldung über einen Fehler: andere Farbe und ein Ausrufezeichen davor */
@@ -2301,6 +2395,7 @@ dialog h2:focus { outline: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  dialog.menue,
   dialog.flaeche,
   dialog.flaeche::backdrop,
   #hz-schritt-menge:not([hidden]),
@@ -2350,11 +2445,6 @@ dialog h2:focus { outline: none; }
   .mz-name { flex-basis: 100%; }
 
   .mz-knoepfe { margin-left: auto; }
-}
-
-/* Ab hier passen die beiden Knöpfe neben die Überschrift "Mahlzeiten". */
-@media (min-width: 480px) {
-  .paar { flex: 0 0 auto; }
 }
 
 /* Am Rechner steht das Foto links neben den Werten, und das Fenster wird dafür breiter. */
@@ -2471,7 +2561,7 @@ dialog h2:focus { outline: none; }
 
   .mahlzeiten { margin-top: 0; }
 
-  .reihe { min-height: 44px; }
+  .punkte { margin-right: 14px; }
 
   .mahlzeit { padding: 18px 18px 18px 22px; }
 

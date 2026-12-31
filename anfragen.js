@@ -234,6 +234,14 @@ const WEGE = [
     await speicher.eintragLoeschen(nummer(id));
     return { ok: true };
   }],
+  // Mehrere Einträge in einem Zug: So lässt sich "Von gestern übernehmen" rückgängig machen.
+  ["POST", /^\/api\/eintraege\/entfernen$/, async ({ nummern }) => {
+    if (!Array.isArray(nummern) || !nummern.every(Number.isSafeInteger)) {
+      throw new Eingabefehler({ nummern: "Bitte angeben, welche Einträge entfernt werden sollen." });
+    }
+    await speicher.eintraegeLoeschen(nummern);
+    return { ok: true };
+  }],
 
   // Einstellungen. Jede Änderung gilt ab heute, frühere Tage behalten, was damals galt.
   ["GET", /^\/api\/einstellungen$/, async () => {

@@ -439,6 +439,13 @@ export function eintragLoeschen(nummer) {
   });
 }
 
+/** Löscht mehrere Einträge in einem Zug: alle oder keinen. Was es schon nicht mehr gibt, wird übergangen. */
+export function eintraegeLoeschen(nummern) {
+  return schreiben(["eintraege"], async ({ eintraege }) => {
+    for (const nummer of nummern) await antwortAuf(eintraege.delete(nummer));
+  });
+}
+
 /**
  * Kopiert alle Einträge eines Tages auf einen anderen Tag. Ergebnis: wie viele es waren.
  *

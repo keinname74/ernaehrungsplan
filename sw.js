@@ -5,16 +5,16 @@
  * Die Zeilen mit Version und Dateien schreibt werkzeug/bauen.py. Nicht von Hand ändern.
  */
 
-const FASSUNG = "2026-12-31-039830";
+const FASSUNG = "2026-12-31-578d3e";
 // Jede Datei mit ihrer Prüfsumme. Passt eine Datei nicht dazu (zum Beispiel, weil das Internet erst
 // einen Teil der neuen Version ausliefert), wird nichts übernommen, und es bleibt bei der alten.
 const DATEIEN = {
-  "./": "sha256-BD/aQKwjPKBVeZB5cbhhDW42CZU/swmCjCVcoNh+jqA=",
-  "stil.css": "sha256-M/yGtAJoggo7SRQFWpZIi6nwEL038UcpX23XuoVNp7Q=",
-  "app.js": "sha256-sfuD8zGNXUcBsiGofHmRLnOe3T2WYVpvuQxPpIMsMoQ=",
-  "anfragen.js": "sha256-wTC9UImcV3RcXzqIJfiCeemSUDlkGKrJW7S3+u1QO0A=",
+  "./": "sha256-Zjv7g1QsBS+dFscTXUO2uYs7kAPOyfgAatUg7MFhwUE=",
+  "stil.css": "sha256-/SJBm10r02TQ956aQxdfUsSNWPVy48U+tJeYzdv0Loo=",
+  "app.js": "sha256-czRTJoHlmJBEkbphlHOGDteI8N+tYAVub/ItEKyxirg=",
+  "anfragen.js": "sha256-pDVP6l1MCf/jitoSNJ2w14uem7jqAYw64e+uP2tWMl0=",
   "rechnen.js": "sha256-VeXKvKQlRJZrtBSV19PpMlSMtMbJ9QlNPni2vBrqeXU=",
-  "speicher.js": "sha256-3W+1aLwu6QVp710hV1vTacm360GYoq/f23+QodOl3nw=",
+  "speicher.js": "sha256-/zIGXJKw/G7OGeWLbrAjoMlxj1PVr1mAouv9w7hheSo=",
   "backup.js": "sha256-QG04IGR5DNYPxlqE7+S4ffunlbM8sGb6J3wFZ7GK12c=",
   "erkennung.js": "sha256-Juyy07dEccefiJge5ePu8M2En8djCeT2c4sgs4RjWkA=",
   "schrift/manrope.woff2": "sha256-jC3vAkwb8xqs82JK48TXASabTsPcdlwEgwg58NNrLZ4=",
