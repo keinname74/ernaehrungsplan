@@ -285,6 +285,7 @@ function eingabenIn(fenster) {
  * Mit dem Finger geschieht das nicht, denn die Tastatur soll erst aufgehen, wenn ein Feld angetippt wird.
  */
 function fensterOeffnen(fenster, feld = null) {
+  if (AM_HANDY.matches) zurueckVorbereiten();
   fenster.showModal();
   const inhalt = fenster.querySelector(".fensterinhalt");
   if (inhalt) inhalt.scrollTop = 0;
@@ -320,8 +321,8 @@ async function zurueck(fenster) {
 }
 
 /**
- * Wie schnell der Finger zuletzt war: Pixel je Millisekunde, nach unten positiv. Es zählt die letzte
- * Zehntelsekunde. `spur`: wann er wo war, je { zeit, ort }.
+ * Wie schnell der Finger zuletzt war: Pixel je Millisekunde, nach unten oder nach rechts positiv. Es zählt die
+ * letzte Zehntelsekunde. `spur`: wann er wo war, je { zeit, ort }.
  */
 function schwung(spur, jetzt) {
   const zuletzt = spur.filter(({ zeit }) => jetzt - zeit < 100);
@@ -333,7 +334,7 @@ function schwung(spur, jetzt) {
 const ZIEHEN_AB = 6; // Erst nach so vielen Pixeln folgt die Fläche dem Finger. Beim Antippen hält sie so still.
 const ZIEHEN_WEIT = 110; // Wird sie weiter heruntergezogen, geht sie zu ...
 const ZIEHEN_SCHNELL = 0.5; // ... und auch bei einem schnellen Wisch nach unten (Pixel je Millisekunde).
-const GLEITEN_MS = 200; // so lange gleitet sie danach hinaus oder zurück, siehe .gleitet in stil.css
+const GLEITEN_MS = 200; // so lange gleitet etwas danach hinaus oder zurück, siehe .gleitet und .wisch in stil.css
 
 /** Eine Fläche, die sich mit dem Finger herunterziehen lässt. Losgelassen geht sie zu oder gleitet zurück. */
 function ziehbarMachen(fenster) {
@@ -639,10 +640,54 @@ function adresseLesen() {
 
 function geheZu(seite, datum) {
   const ziel = MIT_DATUM.includes(seite) ? `#${seite}/${datum || zustand.datum}` : `#${seite}`;
-  if (location.hash !== ziel) location.hash = ziel; // damit das Wischen zur vorigen Ansicht stimmt
-  // Gleich hier anzeigen. Erst auf "hashchange" zu warten, ist beim Antippen zu spüren.
+  if (ziel !== adresseVonHier()) {
+    zurueckVorbereiten();
+    vorigeAnsichten.push(adresseVonHier());
+    adresseSetzen(ziel);
+  }
   sicher(anzeigen)();
 }
+
+// ----- Zurück mit einem Wisch vom linken Rand -----
+//
+// Das iPhone geht damit im Verlauf eine Stelle zurück. Danach ließe sich mit einem Wisch vom rechten Rand wieder
+// vorblättern, und genau dort beginnt oft das Wischen, mit dem man einen Eintrag entfernt. Darum gibt es im Verlauf
+// nie etwas zum Vorblättern: Er kennt nur zwei Stellen, "davor" und "hier", und die App steht immer auf der letzten.
+// Welche Ansichten es davor gab, merkt sie sich selbst.
+
+const vorigeAnsichten = []; // ihre Adressen, die neueste zuletzt
+
+/** Ändert die Adresse, ohne dass der Verlauf länger wird. */
+const adresseSetzen = (adresse) => history.replaceState(history.state, "", adresse);
+
+/** Legt die beiden Stellen an, sobald es etwas gibt, von dem man zurückgehen kann. */
+function zurueckVorbereiten() {
+  if (history.state === "hier") return;
+  history.replaceState("davor", "");
+  hierher();
+}
+
+/** Stellt die App auf "hier". Was im Verlauf danach käme, gibt es damit nicht mehr. */
+function hierher() {
+  history.scrollRestoration = "manual"; // Beim Zurückgehen bleibt die Seite stehen, wo sie ist.
+  history.pushState("hier", "", adresseVonHier());
+  history.scrollRestoration = "auto"; // Beim Neuladen kommt sie wieder an dieselbe Stelle.
+}
+
+window.addEventListener("popstate", () => {
+  if (history.state !== "davor") return;
+  hierher();
+  $("dialog-menue").close();
+  const fenster = oberstesFenster();
+  if (fenster) {
+    // Ist ein Fenster offen, bleibt die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag
+    // landet. Eine ganze Seite oder eine Fläche geht dabei zu, so wie mit dem Pfeil.
+    if (AM_HANDY.matches && fenster.matches(".seite, .flaeche")) sicher(zurueck)(fenster);
+  } else if (vorigeAnsichten.length > 0) {
+    adresseSetzen(vorigeAnsichten.pop());
+    sicher(anzeigen)();
+  }
+});
 
 /** Schreibt einen Text nur, wenn er sich geändert hat. So bleibt die Seite ruhig. */
 function textSetzen(element, text) {
@@ -890,6 +935,8 @@ async function tagLaden(still = false) {
   makrosZeigen(tag.makros, tag.kalorienziel);
   naehrwerteZeigen(tag);
   $("mahlzeiten").replaceChildren(...tag.mahlzeiten.map(mahlzeitZeigen));
+  wisch = null; // Die Zeilen sind neu, und alle sind zu.
+  offeneZeile = null;
   $("tag-kopieren").disabled = tag.anzahl_eintraege === 0;
   $("gestern-uebernehmen").hidden = davor === null;
   gezeigterTag = datum;
@@ -1090,7 +1137,7 @@ function mahlzeitZeigen(mahlzeit) {
   if (mahlzeit.entfernt) name.push(" ", el("span", { klasse: "marke leise", text: "entfernt" }));
 
   const kopf = el("header", {});
-  const kachel = el("article", { klasse: "tafel mahlzeit" }, kopf);
+  const kachel = el("article", { klasse: "tafel mahlzeit", "data-nummer": mahlzeit.id }, kopf);
   if (mahlzeit.eintraege.length === 0) {
     kopf.append(
       el("div", {}, el("h3", {}, ...name), el("p", { klasse: "sub", text: "Noch nichts eingetragen" }))
@@ -1124,7 +1171,10 @@ function mahlzeitZeigen(mahlzeit) {
   return kachel;
 }
 
-/** Ein Eintrag: Name, Menge und kcal. Antippen öffnet die Fläche, in der sich die Menge ändern lässt. */
+/**
+ * Ein Eintrag: Name, Menge und kcal. Antippen öffnet die Fläche, in der sich die Menge ändern lässt. Hinter der
+ * Zeile liegt "Entfernen". Es kommt zum Vorschein, wenn man sie nach links wischt.
+ */
 function eintragZeile(eintrag) {
   const knopf = el(
     "button",
@@ -1133,7 +1183,205 @@ function eintragZeile(eintrag) {
     el("span", { klasse: "menge", text: `${eintrag.menge} ${eintrag.einheit}` }),
     kcalFeld(eintrag.werte.kcal === null ? "?" : eintrag.werte.kcal)
   );
-  return el("li", { klasse: "zeile" }, knopf);
+  const weg = el(
+    "button",
+    {
+      type: "button",
+      klasse: "wisch-weg",
+      tabindex: "-1",
+      "aria-label": `${eintrag.name} entfernen`,
+      onclick: () => sicher(eintragEntfernen)(eintrag, zeile),
+    },
+    el("span", { text: "Entfernen" })
+  );
+  const zeile = el("li", { klasse: "zeile" }, el("div", { klasse: "wisch" }, knopf, weg));
+  return zeile;
+}
+
+// ----- Einen Eintrag entfernen: die Zeile nach links wischen -----
+//
+// Kurz gewischt bleibt die Zeile offen, und man tippt auf "Entfernen". Weit gewischt wird der Eintrag beim Loslassen
+// gleich entfernt. Scrollen geht immer vor: Erst wenn der Finger klar zur Seite geht, beginnt das Wischen. War es
+// einmal keines, wird auch keines mehr daraus, bis der Finger wieder oben ist.
+
+const WISCHEN_AB = 10; // Nach so vielen Pixeln steht fest, ob der Finger wischt oder scrollt.
+const WISCHEN_WEIT = 0.6; // Weiter als dieser Teil der Zeile: Loslassen entfernt den Eintrag.
+const WISCHEN_SCHNELL = 0.3; // Ein schneller Wisch öffnet oder schließt sie auch auf kurzem Weg (Pixel je Millisekunde).
+const ROLLT_NOCH_MS = 150; // So kurz nach dem Scrollen hält ein Finger nur die rollende Seite an.
+
+let aufgesetzt = null; // wo der Finger eine Zeile zuletzt berührt hat: { x, y }
+let wisch = null; // solange daraus ein Wisch werden kann: { zeile, x, y, warOffen, laeuft, beginn, weg, spur }
+let offeneZeile = null; // höchstens eine
+let zuletztGescrollt = 0;
+let antippenGilt = true; // Hat sich der Finger auf einer Zeile bewegt, zählt das Loslassen nicht als Antippen.
+let antippenUhr = null;
+
+/** Verschiebt eine Zeile, um Pixel (nach links als negative Zahl) oder als Text wie "-100%". Bei 0 ist sie zu. */
+function zeileSchieben(zeile, weg) {
+  zeile.style.setProperty("--weg", typeof weg === "number" ? `${weg}px` : weg);
+  zeile.classList.toggle("auf", weg !== 0);
+}
+
+/** So weit ist eine offene Zeile verschoben. */
+const wegOffen = (zeile) => -zeile.querySelector(".wisch-weg span").offsetWidth;
+
+function zeileSchliessen() {
+  if (offeneZeile) zeileSchieben(offeneZeile, 0);
+  offeneZeile = null;
+}
+
+/** Aus dem Wisch wird nichts: Es wird gescrollt, ein zweiter Finger kam dazu, oder ein Anruf kommt dazwischen. */
+function wischAbbrechen() {
+  if (wisch && wisch.laeuft) {
+    wisch.zeile.classList.remove("folgt", "weit");
+    zeileSchieben(wisch.zeile, 0);
+  }
+  zeileSchliessen();
+  wisch = null;
+}
+
+/**
+ * Die Zeile, auf der ein Finger liegt. Rechts zählt auch der Rand neben den Mahlzeiten dazu: Ganz außen am
+ * Bildschirm beginnt das Wischen besonders oft.
+ */
+function zeileBei(x, y) {
+  const rechts = $("mahlzeiten").getBoundingClientRect().right - 24;
+  const stelle = document.elementFromPoint(Math.min(x, rechts), y);
+  return stelle && stelle.closest(".wisch");
+}
+
+function wischBeginnen(ereignis) {
+  clearTimeout(antippenUhr);
+  antippenGilt = true;
+  aufgesetzt = null;
+  const [finger, zweiter] = ereignis.touches;
+  if (zweiter) {
+    wischAbbrechen();
+    return;
+  }
+  const zeile = zeileBei(finger.clientX, finger.clientY);
+  if (offeneZeile && offeneZeile !== zeile) {
+    // Woanders hin getippt schließt die offene Zeile, sonst nichts. Nur die Leiste und "Rückgängig" gehen weiter.
+    zeileSchliessen();
+    antippenGilt = Boolean(ereignis.target.closest(".leiste, .meldung"));
+  }
+  if (!zeile) return;
+  aufgesetzt = { x: finger.clientX, y: finger.clientY };
+  if (performance.now() - zuletztGescrollt < ROLLT_NOCH_MS) return;
+  wisch = { zeile, ...aufgesetzt, warOffen: zeile === offeneZeile, laeuft: false, spur: [] };
+}
+
+function wischBewegen(ereignis) {
+  if (!wisch) return;
+  if (!ereignis.cancelable) {
+    wischAbbrechen(); // Der Browser scrollt schon.
+    return;
+  }
+  const [finger] = ereignis.touches;
+  const { zeile } = wisch;
+  const quer = finger.clientX - wisch.x;
+  const hoch = Math.abs(finger.clientY - wisch.y);
+  if (!wisch.laeuft) {
+    if (Math.max(Math.abs(quer), hoch) < WISCHEN_AB) return; // noch nicht zu erkennen
+    // Klar waagerecht heißt: mindestens doppelt so weit zur Seite wie nach oben oder unten.
+    if (Math.abs(quer) < 2 * hoch || (quer > 0 && !wisch.warOffen)) {
+      wischAbbrechen();
+      return;
+    }
+    wisch.laeuft = true;
+    // Der Weg bis hierher zählt nicht mit. So springt die Zeile am Anfang nicht.
+    wisch.beginn = (wisch.warOffen ? wegOffen(zeile) : 0) + (quer > 0 ? -WISCHEN_AB : WISCHEN_AB);
+    zeile.classList.add("folgt");
+    const stelle = document.querySelector(".angetippt");
+    if (stelle) stelle.classList.remove("angetippt");
+  } else if (hoch > Math.abs(quer)) {
+    wischAbbrechen(); // Der Finger geht doch eher nach oben oder unten.
+    return;
+  }
+  ereignis.preventDefault(); // sonst würde die Seite dabei scrollen
+  wisch.weg = Math.min(0, Math.max(-zeile.offsetWidth, wisch.beginn + quer));
+  wisch.spur = [...wisch.spur.slice(-7), { zeit: ereignis.timeStamp, ort: finger.clientX }];
+  zeileSchieben(zeile, wisch.weg);
+  zeile.classList.toggle("weit", -wisch.weg > zeile.offsetWidth * WISCHEN_WEIT);
+}
+
+function wischBeenden(ereignis) {
+  const [finger] = ereignis.changedTouches;
+  if (aufgesetzt && Math.hypot(finger.clientX - aufgesetzt.x, finger.clientY - aufgesetzt.y) >= WISCHEN_AB) antippenGilt = false;
+  if (wisch && wisch.laeuft) {
+    const { zeile, weg, spur } = wisch;
+    const tempo = schwung(spur, ereignis.timeStamp);
+    const weit = zeile.classList.contains("weit") && tempo < WISCHEN_SCHNELL;
+    const auf = tempo < -WISCHEN_SCHNELL || (tempo < WISCHEN_SCHNELL && weg < wegOffen(zeile) / 2);
+    zeile.classList.remove("folgt");
+    if (weit) {
+      zeile.querySelector(".wisch-weg").click();
+    } else {
+      zeile.classList.remove("weit");
+      zeileSchieben(zeile, auf ? wegOffen(zeile) : 0);
+      offeneZeile = auf ? zeile : null;
+    }
+  } else if (wisch && wisch.warOffen && !ereignis.target.closest(".wisch-weg")) {
+    zeileSchliessen(); // auf die offene Zeile selbst getippt
+    antippenGilt = false;
+  }
+  wisch = null;
+  // Das Antippen meldet der Browser gleich nach dem Loslassen. Danach zählt es wieder.
+  if (!antippenGilt) {
+    antippenUhr = setTimeout(() => {
+      antippenGilt = true;
+    }, 400);
+  }
+}
+
+const OHNE_BEWEGUNG = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+/**
+ * Nimmt den Eintrag ohne Rückfrage aus der Mahlzeit. Dafür lässt er sich gleich danach zurückholen. Die Zeile gleitet
+ * hinaus, dann schließt sich die Lücke.
+ */
+async function eintragEntfernen(eintrag, zeile) {
+  const { datum } = zustand;
+  const kachel = zeile.closest(".mahlzeit");
+  const hoehe = kachel.offsetHeight;
+  const platz = [...zeile.parentElement.children].indexOf(zeile);
+  const zurueckholen = () => {
+    zeile.inert = false;
+    zeile.firstElementChild.classList.remove("weit");
+    zeileSchieben(zeile.firstElementChild, 0);
+  };
+  zeile.inert = true; // Ein zweites Antippen zählt nicht mehr.
+  offeneZeile = null;
+  zeileSchieben(zeile.firstElementChild, "-100%");
+  let antwort;
+  try {
+    const hinaus = new Promise((weiter) => setTimeout(weiter, OHNE_BEWEGUNG.matches ? 0 : GLEITEN_MS));
+    [antwort] = await Promise.all([api("DELETE", `/api/eintraege/${eintrag.id}`), hinaus]);
+  } catch (fehler) {
+    zurueckholen();
+    throw fehler;
+  }
+  if (!antwort.ok) {
+    zurueckholen();
+    zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    return;
+  }
+  await tagLaden();
+  if (zustand.datum !== datum) return; // inzwischen weitergeblättert
+  const jetzt = $("mahlzeiten").querySelector(`[data-nummer="${kachel.dataset.nummer}"]`);
+  if (jetzt && !zeile.isConnected) lueckeSchliessen(zeile, platz, jetzt, hoehe - jetzt.offsetHeight);
+  rueckgaengigAnbieten(`${eintrag.name} entfernt.`, "/api/eintraege/zuruecklegen", { eintrag: antwort.inhalt.eintrag });
+}
+
+/** Legt die entfernte Zeile noch einmal an ihren Platz und lässt sie dort von `hoehe` Pixeln auf 0 schrumpfen. */
+function lueckeSchliessen(zeile, platz, kachel, hoehe) {
+  if (OHNE_BEWEGUNG.matches || hoehe <= 0) return;
+  // War es der letzte Eintrag, hat die Mahlzeit keine Liste mehr. Für diesen Augenblick bekommt sie eine.
+  const liste = kachel.querySelector(".zeilen") || kachel.appendChild(el("ul"));
+  zeile.classList.add("luecke");
+  liste.insertBefore(zeile, liste.children[platz] || null);
+  const ablauf = zeile.animate([{ height: `${hoehe}px` }, { height: "0px" }], { duration: GLEITEN_MS, easing: "ease-out" });
+  ablauf.onfinish = () => (liste.className ? zeile : liste).remove();
 }
 
 // ----- Seite: was die ganze Mahlzeit enthält (nur zum Ansehen) -----
@@ -1359,7 +1607,7 @@ beimAbsenden($("hz-formular"), async () => {
   await tagLaden();
 });
 
-// ----- Fläche: Menge eines Eintrags ändern oder ihn entfernen -----
+// ----- Fläche: Menge eines Eintrags ändern -----
 
 let mgEintrag = null;
 let mgAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Kalorien ändern.
@@ -1394,22 +1642,6 @@ beimAbsenden($("mg-formular"), async () => {
   zeigeMeldung("Menge geändert.");
   await tagLaden();
 });
-
-/** Nimmt den Eintrag ohne Rückfrage aus der Mahlzeit. Dafür lässt er sich gleich danach zurückholen. */
-async function eintragEntfernen() {
-  const { id, name } = mgEintrag;
-  const { datum } = zustand;
-  const antwort = await api("DELETE", `/api/eintraege/${id}`);
-  if (!antwort.ok && antwort.status !== 404) {
-    fehlerZeigen($("mg-formular"), antwort.inhalt);
-    return;
-  }
-  $("dialog-menge").close();
-  await tagLaden();
-  if (antwort.ok && zustand.datum === datum) {
-    rueckgaengigAnbieten(`${name} entfernt.`, "/api/eintraege/zuruecklegen", { eintrag: antwort.inhalt.eintrag });
-  }
-}
 
 /** Sagt kurz, was geschehen ist, mit dem Knopf "Rückgängig". Er schickt `daten` an `adresse`. */
 function rueckgaengigAnbieten(text, adresse, daten) {
@@ -3180,7 +3412,7 @@ async function vorausladen() {
 function aufHeute() {
   tagWartet = false;
   zustand.datum = heute();
-  if (zeigtTag()) history.replaceState(null, "", adresseVonHier());
+  if (zeigtTag()) adresseSetzen(adresseVonHier());
 }
 
 /** Holt nach, was wegen einer offenen Eingabe warten musste: den neuen Tag und die neue Version. */
@@ -3267,7 +3499,7 @@ function startOrt() {
   merkzettel.loeschen("sessionStorage", WEITER);
   if (weiter && weiter.meldung) zeigeMeldung(weiter.meldung);
   if (weiter && weiter.tag === heute()) return; // eben selbst neu geladen
-  if (ALS_APP && location.hash) history.replaceState(null, "", location.pathname);
+  if (ALS_APP && location.hash) adresseSetzen(location.pathname);
 }
 
 // ---------------------------------------------------------------------------
@@ -3344,7 +3576,7 @@ async function entwurfAufnehmen() {
   zustand.seite = entwurf.seite;
   zustand.datum = istDatum(entwurf.datum) ? entwurf.datum : heute();
   if (entwurf.unterseite in UNTERSEITEN) unterseite = entwurf.unterseite;
-  history.replaceState(null, "", adresseVonHier());
+  adresseSetzen(adresseVonHier());
   await anzeigen();
   if (entwurf.heute !== heute()) tagWartet = true; // danach geht es mit dem neuen Tag weiter
   eingabeAngefangen = true;
@@ -3619,13 +3851,12 @@ $("dialog-menue").addEventListener("close", () => $("mahlzeiten-menue").setAttri
 window.addEventListener("resize", () => $("dialog-menue").close()); // die Punkte stehen dann woanders
 
 $("mg-menge").addEventListener("input", sicher(mengeAnsehen));
-$("mg-entfernen").addEventListener("click", sicher(eintragEntfernen));
 
 // Wird eine Mahlzeit oder ein Eintrag angetippt, ist die Stelle kurz dunkler. Beginnt der Finger stattdessen zu
 // scrollen, passiert das nicht: In stil.css erscheint der Ton erst einen Augenblick nach dem Aufsetzen.
 $("mahlzeiten").addEventListener("pointerdown", (ereignis) => {
   const stelle = ereignis.target.closest(".mahlzeit-kopf, .eintrag");
-  if (stelle) stelle.classList.add("angetippt");
+  if (stelle && !offeneZeile) stelle.classList.add("angetippt"); // Ist eine Zeile offen, geht sie nur zu.
 });
 for (const [art, nachher] of [["pointerup", 160], ["pointercancel", 0]]) {
   document.addEventListener(art, () => {
@@ -3633,6 +3864,33 @@ for (const [art, nachher] of [["pointerup", 160], ["pointercancel", 0]]) {
     if (stelle) setTimeout(() => stelle.classList.remove("angetippt"), nachher);
   });
 }
+
+// Eine Zeile zur Seite wischen. Nur das Bewegen darf das Scrollen aufhalten, darum hört es auch nur auf der Seite
+// selbst zu und nicht in den Fenstern.
+document.addEventListener("touchstart", wischBeginnen, { passive: true });
+document.querySelector(".app").addEventListener("touchmove", wischBewegen, { passive: false });
+document.addEventListener("touchend", wischBeenden);
+document.addEventListener("touchcancel", () => {
+  wischAbbrechen();
+  antippenGilt = true;
+});
+window.addEventListener(
+  "scroll",
+  () => {
+    zuletztGescrollt = performance.now();
+    if (wisch || offeneZeile) wischAbbrechen();
+  },
+  { passive: true }
+);
+document.addEventListener(
+  "click",
+  (ereignis) => {
+    if (antippenGilt || !ereignis.isTrusted) return;
+    ereignis.preventDefault();
+    ereignis.stopPropagation();
+  },
+  true
+);
 
 $("gestern-uebernehmen").addEventListener(
   "click",
@@ -3737,19 +3995,9 @@ $("hz-schritt-menge").addEventListener("click", (ereignis) => {
   if (ereignis.target === $("hz-schritt-menge") && AM_HANDY.matches) sicher(zurueck)($("dialog-hinzufuegen"));
 });
 
+// Nur wenn jemand im Browser die Adresse von Hand ändert.
 window.addEventListener("hashchange", () => {
-  if (location.hash === adresseVonHier()) return; // steht schon da (siehe geheZu)
-  $("dialog-menue").close();
-  if (oberstesFenster()) {
-    // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen, bleibt
-    // die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet. Eine ganze Seite
-    // oder eine Fläche geht dabei zu, so wie mit dem Pfeil.
-    history.replaceState(null, "", adresseVonHier());
-    const fenster = oberstesFenster();
-    if (AM_HANDY.matches && fenster.matches(".seite, .flaeche")) sicher(zurueck)(fenster);
-    return;
-  }
-  sicher(anzeigen)();
+  if (location.hash !== adresseVonHier() && !oberstesFenster()) sicher(anzeigen)();
 });
 
 // Zurück in der App: neuer Tag, neuester Stand, neue Version. Beim Verlassen: Eingaben merken.

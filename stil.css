@@ -45,6 +45,7 @@
   --warn-tinte: #6b4700;
   --fehler: #b3261e;
   --fehler-flaeche: #a3221b;
+  --entfernen: #d93025; /* die Fläche hinter einer Zeile, die man zur Seite wischt */
   --beruehrt: rgba(22, 22, 22, 0.06);
   --schwebe: 0 6px 22px rgba(22, 22, 22, 0.14);
   --schleier: rgba(22, 22, 22, 0.45);
@@ -97,6 +98,7 @@
     --warn-grund: #3d310d;
     --warn-tinte: #f3d58a;
     --fehler: #ff8f85;
+    --entfernen: #c9352b;
     --beruehrt: rgba(255, 255, 255, 0.08);
     --schwebe: 0 6px 22px rgba(0, 0, 0, 0.55);
     --schleier: rgba(0, 0, 0, 0.62);
@@ -645,8 +647,6 @@ input.datum-eingabe.sichtbar[type="date"] {
   letter-spacing: 0;
 }
 
-.sub b { color: var(--tinte); }
-
 /* Steht etwas in der Mahlzeit, sind Name und kcal zusammen ein Knopf: Er zeigt, was die ganze Mahlzeit enthält. */
 .mahlzeit-kopf {
   position: relative;
@@ -660,6 +660,18 @@ input.datum-eingabe.sichtbar[type="date"] {
 }
 
 .mahlzeit-kopf > span { display: block; }
+
+/* Die Kalorien der ganzen Mahlzeit sind die größte Zahl in der Kachel. "kcal" bleibt klein und grau dahinter. */
+.mahlzeit-kopf .sub {
+  margin-top: 0;
+  line-height: 1.2;
+}
+
+.mahlzeit-kopf .sub b {
+  color: var(--tinte);
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
 
 .mahlzeit-kopf:focus-visible {
   border-radius: 10px;
@@ -680,7 +692,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 .eintrag::before {
   content: "";
   position: absolute;
-  inset: 0 -10px;
+  inset: 0;
   border-radius: 12px;
   background: var(--beruehrt);
   opacity: 0;
@@ -711,11 +723,89 @@ input.datum-eingabe.sichtbar[type="date"] {
   text-align: left;
 }
 
-/* Ein Eintrag hat keinen Pfeil: Seine kcal enden genau unter dem Plus der Mahlzeit. */
+/* Ein Eintrag hat keinen Pfeil: Seine kcal enden genau unter dem Plus der Mahlzeit. Der Knopf selbst reicht auf
+   beiden Seiten 10 Pixel weiter. */
 .zeilenkopf.eintrag {
   position: relative;
+  z-index: 1;
   grid-template-columns: minmax(0, 1fr) auto minmax(2.6rem, auto);
-  padding-right: 0;
+  padding: 11px 10px;
+  background: var(--flaeche); /* deckt zu, was dahinter liegt */
+  transition: transform 200ms ease-out;
+}
+
+.zeilenkopf.eintrag:focus-visible { outline-offset: -3px; }
+
+/* Nach links gewischt gibt die Zeile die rote Fläche "Entfernen" frei. --weg setzt app.js: So weit ist sie gerade
+   verschoben. Rot ist die Fläche nur, solange die Zeile nicht an ihrem Platz ist (class="auf"). */
+.wisch {
+  --weg: 0px;
+  --weg-knopf: 108px;
+  position: relative;
+  margin: 0 -10px;
+  border-radius: 12px;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  overflow: clip;
+  isolation: isolate; /* ohne das hält Safari die runden Ecken beim Bewegen nicht immer ein */
+}
+
+.wisch.auf .eintrag {
+  border-radius: 0 12px 12px 0;
+  transform: translateX(var(--weg));
+}
+
+.wisch-weg {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  padding: 0 0 0 12px;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  transition: width 200ms ease-out, background-color 0s 200ms; /* erst, wenn die Zeile wieder an ihrem Platz ist */
+}
+
+/* Rot ist nur, was die Zeile freigibt, und 12 Pixel mehr hinter ihren runden Ecken. */
+.wisch.auf .wisch-weg {
+  width: calc(max(var(--weg-knopf), var(--weg) * -1) + 12px);
+  background-color: var(--entfernen);
+  transition-delay: 0s;
+}
+
+/* Solange der Finger aufliegt, folgt ihm alles ohne Verzögerung. */
+.wisch.folgt .eintrag,
+.wisch.folgt .wisch-weg { transition: none; }
+
+.wisch-weg span { flex: 0 0 var(--weg-knopf); }
+
+/* Weit genug gewischt: Das Wort springt zum Finger. Loslassen entfernt den Eintrag jetzt sofort. */
+.weit .wisch-weg { justify-content: flex-start; }
+
+.weit .wisch-weg span { animation: heran 160ms ease-out; }
+
+@keyframes heran {
+  from { transform: translateX(48px); }
+}
+
+/* Der Eintrag ist weg, und die Lücke schließt sich. */
+.zeile.luecke { border-top: 0; }
+
+.luecke .wisch { height: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zeilenkopf.eintrag,
+  .wisch-weg { transition: none; }
+
+  .weit .wisch-weg span { animation: none; }
 }
 
 .zeilenkopf:focus-visible {
@@ -739,6 +829,9 @@ input.datum-eingabe.sichtbar[type="date"] {
   text-align: right;
   white-space: nowrap;
 }
+
+/* In einer Mahlzeit ist nur ihre Summe fett. */
+.zeilenkopf.eintrag .kcal { font-weight: 500; }
 
 .kcal .einheit-klein {
   color: var(--tinte-2);
@@ -2737,20 +2830,15 @@ dialog h2:focus { outline: none; }
   dialog .gross { margin-bottom: 4px; }
   dialog .gross .zahl { font-size: 32px; }
 
-  /* Menge ändern: Kalorien, Feld und Knopf stehen nebeneinander, so ist auch mit Tastatur alles zu sehen. */
+  /* Menge ändern: Kalorien und Feld stehen nebeneinander, so ist auch mit Tastatur alles zu sehen. */
   #dialog-menge .fensterinhalt {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: 0 22px;
   }
 
   #dialog-menge .gross { margin-top: 34px; }
-
-  #dialog-menge .knopf.entfernen {
-    width: auto;
-    margin-top: 32px;
-  }
 
   #dialog-menge .fensterinhalt > .fehler { grid-column: 1 / -1; }
 }
