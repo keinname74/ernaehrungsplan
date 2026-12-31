@@ -613,6 +613,28 @@ export function summe(berechneteEintraege) {
   return ergebnis;
 }
 
+/**
+ * Wie sich die Kalorien auf Kohlenhydrate, Eiweiß und Fett verteilen, in ganzen Prozent.
+ *
+ * Gerechnet wird mit den Gramm, so wie sie auf der Seite stehen (eine Nachkommastelle). Zusammen sind es
+ * immer genau 100: Zuerst wird abgerundet, und was dann fehlt, bekommen die mit dem größten Rest.
+ * Sind alle drei 0 oder unbekannt, gibt es nichts zu verteilen. Dann ist das Ergebnis null.
+ * Beispiel: 75,4 g Kohlenhydrate, 39,6 g Eiweiß und 15,3 g Fett ergeben 50, 27 und 23.
+ */
+export function kalorienAnteile(summen) {
+  const kcal = MAKROS.map((makro) => summen[makro].wert.gerundet(1).ziffern * BigInt(KCAL_PRO_GRAMM[makro]));
+  const zusammen = kcal.reduce((bisher, wert) => bisher + wert, 0n);
+  if (zusammen === 0n) return null;
+  const teile = kcal.map((wert, stelle) => ({
+    makro: MAKROS[stelle],
+    prozent: Number((wert * 100n) / zusammen),
+    rest: Number((wert * 100n) % zusammen),
+  }));
+  const fehlt = 100 - teile.reduce((bisher, teil) => bisher + teil.prozent, 0);
+  for (const teil of [...teile].sort((a, b) => b.rest - a.rest).slice(0, fehlt)) teil.prozent += 1;
+  return Object.fromEntries(teile.map(({ makro, prozent }) => [makro, prozent]));
+}
+
 // ---------------------------------------------------------------------------
 // Fertige Texte für die Anzeige
 // ---------------------------------------------------------------------------
@@ -816,7 +838,8 @@ export function tagesansicht(eintraege, mahlzeiten, ziel, anteile, grenzen) {
       };
     });
     alleWerte.push(...werteDerMahlzeit);
-    ansicht.push({ id, titel, entfernt, eintraege: zeilen, summe: summeAnsicht(summe(werteDerMahlzeit)) });
+    const summen = summe(werteDerMahlzeit);
+    ansicht.push({ id, titel, entfernt, eintraege: zeilen, summe: summeAnsicht(summen), kcal_anteile: kalorienAnteile(summen) });
   }
 
   const tagessumme = summe(alleWerte);

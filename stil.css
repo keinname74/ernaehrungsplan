@@ -34,6 +34,10 @@
   --eiweiss-spur: #d3e4f8;
   --fett: #ee7fac;
   --fett-spur: #fbdfe9;
+  /* Als Schrift auf Weiß wären Gelb und Pink zu blass. Zahlen in Makro-Farbe sind darum etwas dunkler. */
+  --kohlenhydrate-schrift: #b57b00;
+  --eiweiss-schrift: var(--eiweiss);
+  --fett-schrift: #d64f8b;
   --neutral: #8e8e86;
   --neutral-spur: #e4e4e0;
   --streifen: rgba(22, 22, 22, 0.3);
@@ -85,6 +89,8 @@
     --eiweiss-spur: #14304f;
     --fett: #e24d8b;
     --fett-spur: #43182a;
+    --kohlenhydrate-schrift: var(--kohlenhydrate);
+    --fett-schrift: var(--fett);
     --neutral: #a5a59f;
     --neutral-spur: #333333;
     --streifen: rgba(17, 17, 17, 0.45);
@@ -497,9 +503,9 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 .makro { min-width: 0; }
 
-.kohlenhydrate { --farbe: var(--kohlenhydrate); --farbe-spur: var(--kohlenhydrate-spur); }
-.eiweiss { --farbe: var(--eiweiss); --farbe-spur: var(--eiweiss-spur); }
-.fett { --farbe: var(--fett); --farbe-spur: var(--fett-spur); }
+.kohlenhydrate { --farbe: var(--kohlenhydrate); --farbe-spur: var(--kohlenhydrate-spur); --farbe-schrift: var(--kohlenhydrate-schrift); }
+.eiweiss { --farbe: var(--eiweiss); --farbe-spur: var(--eiweiss-spur); --farbe-schrift: var(--eiweiss-schrift); }
+.fett { --farbe: var(--fett); --farbe-spur: var(--fett-spur); --farbe-schrift: var(--fett-schrift); }
 
 /* Zucker und Ballaststoffe sind mit Absicht grau. Farbe tragen nur die Kalorien und die Makros. */
 .zucker,
@@ -1605,10 +1611,98 @@ input[aria-invalid="true"] {
   text-align: center;
 }
 
-/* ---------- Eine Mahlzeit und ein Eintrag: groß die Kalorien, darunter der Rest ---------- */
-dialog .gross { margin: 2px 0 12px; }
+/* ---------- Seite einer Mahlzeit: der Ring, daneben die Prozentwerte, darunter die Liste ---------- */
+.verteilung {
+  --ring: 112px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
 
-dialog .gross .zahl { font-size: 52px; }
+.ring {
+  position: relative;
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: var(--ring);
+  height: var(--ring);
+}
+
+.ring svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.ring circle,
+.ring path {
+  fill: none;
+  stroke: var(--farbe, var(--neutral-spur));
+  stroke-width: 7;
+}
+
+.ring p {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.ring-zahl {
+  display: block;
+  color: var(--tinte);
+  font-size: 30px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+
+.ring-zahl.lang { font-size: 24px; } /* ab fünf Ziffern */
+
+.anteile {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+/* Der Prozentwert steht über dem Namen. Vorleseprogramme hören zuerst den Namen. */
+.anteile div {
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 2px;
+}
+
+.anteile dt {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.anteile dd {
+  color: var(--farbe-schrift);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.verteilung.leerer-ring dd { color: var(--tinte-2); }
+
+/* Schmale Handys: Auch hier bleibt zwischen den Prozentwerten etwas Luft. */
+@media (max-width: 389px) {
+  .verteilung {
+    --ring: 104px;
+    gap: 12px;
+  }
+}
+
+.summen { margin-top: 12px; }
 
 .summen > div {
   display: flex;
@@ -1616,7 +1710,7 @@ dialog .gross .zahl { font-size: 52px; }
   align-items: baseline;
   justify-content: space-between;
   gap: 0 12px;
-  padding: 11px 0;
+  padding: 13px 0;
 }
 
 .summen > div + div { border-top: 1px solid var(--linie); }
@@ -1629,6 +1723,11 @@ dialog .gross .zahl { font-size: 52px; }
   flex-basis: 100%;
   font-weight: 500;
 }
+
+/* ---------- Fläche eines Eintrags: groß die Kalorien, darunter die Menge ---------- */
+dialog .gross { margin: 2px 0 12px; }
+
+dialog .gross .zahl { font-size: 52px; }
 
 /* ---------- Fenster (Eingaben und Nachfragen) ---------- */
 dialog {
@@ -2275,6 +2374,16 @@ dialog h2:focus { outline: none; }
     overflow: hidden;
   }
 
+  /* Steht oben der Name einer Mahlzeit oder eines Lebensmittels, bricht ein langer um. */
+  .mit-namen .fensterkopf { align-items: start; }
+
+  .mit-namen .fensterkopf h2 {
+    padding: 11px 0;
+    line-height: 22px;
+    text-wrap: balance;
+    white-space: normal;
+  }
+
   .kopf-weg {
     display: grid;
     justify-self: start;
@@ -2361,6 +2470,15 @@ dialog h2:focus { outline: none; }
 
   .seite .angaben .feld,
   .seite .angaben input[type="text"] { min-height: 50px; }
+
+  .seite .verteilung,
+  .seite .summen {
+    border-radius: 20px;
+    background: var(--flaeche);
+  }
+
+  .seite .verteilung { padding: 20px 18px; }
+  .seite .summen { padding: 1px 16px; }
 
   .angaben-titel,
   .angaben-fuss,
@@ -2543,16 +2661,6 @@ dialog h2:focus { outline: none; }
     border-radius: 2px;
     background: var(--rand);
     opacity: 0.45;
-  }
-
-  /* Ihr Titel ist der Name einer Mahlzeit oder eines Lebensmittels. Lange Namen brechen um. */
-  .ziehbar .fensterkopf { align-items: start; }
-
-  .ziehbar .fensterkopf h2 {
-    padding: 11px 0;
-    line-height: 22px;
-    text-wrap: balance;
-    white-space: normal;
   }
 
   /* Losgelassen gleitet sie zurück oder hinaus. Die Dauer steht auch in app.js. */

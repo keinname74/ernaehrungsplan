@@ -1081,7 +1081,7 @@ function makrosZeigen(makros, ziel) {
 
 /**
  * Eine Mahlzeit: oben Name und kcal, daneben das Plus, darunter die Einträge. Antippen von Name oder
- * kcal zeigt, was die ganze Mahlzeit enthält. Ist sie leer, gibt es dort nichts anzutippen.
+ * kcal öffnet die Seite mit allem, was die Mahlzeit enthält. Ist sie leer, gibt es dort nichts anzutippen.
  */
 function mahlzeitZeigen(mahlzeit) {
   const name = [mahlzeit.titel];
@@ -1136,16 +1136,48 @@ function eintragZeile(eintrag) {
   return el("li", { klasse: "zeile" }, knopf);
 }
 
-// ----- Fläche: was die ganze Mahlzeit enthält (nur zum Ansehen) -----
+// ----- Seite: was die ganze Mahlzeit enthält (nur zum Ansehen) -----
 
 const UEBERSICHT = ["kohlenhydrate", "eiweiss", "fett", "zucker", "ballaststoffe"]; // in dieser Reihenfolge
+const RING_RADIUS = 54; // wie der graue Kreis in index.html, auf einem Bild von 120 mal 120
+const RING_LUECKE = 0.01; // so viel vom ganzen Kreis bleibt zwischen zwei Stücken frei
 
-function uebersichtOeffnen({ titel, summe, eintraege }) {
+/** Ein Stück des Rings als Weg für das Bild. von, bis: 0 ist ganz oben, 0,25 rechts, 1 wieder oben. */
+function ringStueck(von, bis) {
+  const ort = (stelle) => {
+    const winkel = 2 * Math.PI * stelle;
+    return `${60 + RING_RADIUS * Math.sin(winkel)} ${60 - RING_RADIUS * Math.cos(winkel)}`;
+  };
+  // Zwei Bögen hintereinander: So geht auch der ganze Kreis.
+  const bogen = (stelle) => `A${RING_RADIUS} ${RING_RADIUS} 0 0 1 ${ort(stelle)}`;
+  return `M${ort(von)}${bogen((von + bis) / 2)}${bogen(bis)}`;
+}
+
+/** Der Ring und die Prozentwerte daneben. anteile: Prozent je Makro oder null, wenn es nichts zu verteilen gibt. */
+function verteilungZeigen(anteile) {
+  $("ue-ring-leer").toggleAttribute("hidden", anteile !== null);
+  $("ue-verteilung").classList.toggle("leerer-ring", anteile === null);
+  const stuecke = MAKRO_FELDER.filter((feld) => anteile && anteile[feld] > 0).length;
+  const luecke = stuecke > 1 ? RING_LUECKE : 0; // Ein einziges Makro ist ein geschlossener Kreis.
+  let von = luecke / 2;
+  for (const feld of MAKRO_FELDER) {
+    const prozent = anteile ? anteile[feld] : 0;
+    const bis = von + (prozent / 100) * (1 - stuecke * luecke);
+    $(`ue-ring-${feld}`).setAttribute("d", prozent > 0 ? ringStueck(von, bis) : "");
+    if (prozent > 0) von = bis + luecke;
+    $(`ue-anteil-${feld}`).textContent = anteile ? `${prozent} %` : "–";
+  }
+}
+
+function uebersichtOeffnen({ titel, summe, eintraege, kcal_anteile: anteile }) {
   $("ue-titel").textContent = titel;
   $("ue-kcal").textContent = summe.kcal.text;
+  $("ue-kcal").classList.toggle("lang", summe.kcal.text.length > 4);
+  verteilungZeigen(anteile);
   $("ue-summen").replaceChildren(
     ...UEBERSICHT.map((feld) => {
-      const ohne = eintraege.filter((eintrag) => eintrag.werte[feld] === null);
+      // Bei welchem Lebensmittel etwas fehlt, steht dabei, nur nicht bei Ballaststoffen: Viele nennen sie nicht.
+      const ohne = feld === OHNE_SCHILD ? [] : eintraege.filter((eintrag) => eintrag.werte[feld] === null);
       return el(
         "div",
         {},

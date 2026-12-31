@@ -450,18 +450,35 @@
     </div>
   </dialog>
 
-  <!-- Zwei Flächen zum Bereich "Tag". Sie sind gleich aufgebaut und lassen sich herunterziehen (class="ziehbar"). -->
-
-  <!-- Fläche von unten: was eine ganze Mahlzeit enthält. Nur zum Ansehen. -->
-  <dialog id="dialog-uebersicht" class="flaeche ziehbar" data-ohne-entwurf aria-labelledby="ue-titel">
+  <!-- Seite: was eine ganze Mahlzeit enthält. Nur zum Ansehen. -->
+  <dialog id="dialog-uebersicht" class="seite mit-namen" data-ohne-entwurf aria-labelledby="ue-titel">
     <form novalidate>
       <header class="fensterkopf">
-        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Schließen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
         <h2 id="ue-titel" tabindex="-1" autofocus></h2>
       </header>
       <div class="fensterinhalt">
-        <p class="gross"><span class="zahl" id="ue-kcal"></span><span class="einheit">kcal</span></p>
-        <dl class="summen" id="ue-summen"></dl>
+        <div class="innen">
+          <div class="verteilung" id="ue-verteilung">
+            <!-- Der Ring: je Makro ein Stück. Wo es anfängt und endet, legt app.js fest. Der graue Kreis ist nur zu
+                 sehen, wenn es nichts zu verteilen gibt. -->
+            <div class="ring">
+              <svg viewBox="0 0 120 120" aria-hidden="true">
+                <circle id="ue-ring-leer" cx="60" cy="60" r="54"/>
+                <path class="kohlenhydrate" id="ue-ring-kohlenhydrate"/>
+                <path class="eiweiss" id="ue-ring-eiweiss"/>
+                <path class="fett" id="ue-ring-fett"/>
+              </svg>
+              <p><span class="ring-zahl" id="ue-kcal"></span> kcal</p>
+            </div>
+            <dl class="anteile">
+              <div class="kohlenhydrate"><dt>Kohlenhydrate</dt><dd id="ue-anteil-kohlenhydrate"></dd></div>
+              <div class="eiweiss"><dt>Eiweiß</dt><dd id="ue-anteil-eiweiss"></dd></div>
+              <div class="fett"><dt>Fett</dt><dd id="ue-anteil-fett"></dd></div>
+            </dl>
+          </div>
+          <dl class="summen" id="ue-summen"></dl>
+        </div>
       </div>
       <div class="dialog-knoepfe">
         <button type="button" class="knopf" data-schliessen>Schließen</button>
@@ -469,8 +486,9 @@
     </form>
   </dialog>
 
-  <!-- Fläche von unten: die Menge eines Eintrags ändern oder ihn aus der Mahlzeit entfernen -->
-  <dialog id="dialog-menge" class="flaeche ziehbar" aria-labelledby="mg-titel">
+  <!-- Fläche von unten: die Menge eines Eintrags ändern oder ihn aus der Mahlzeit entfernen. Sie lässt sich auch
+       herunterziehen (class="ziehbar"). -->
+  <dialog id="dialog-menge" class="flaeche ziehbar mit-namen" aria-labelledby="mg-titel">
     <form id="mg-formular" novalidate>
       <header class="fensterkopf">
         <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
