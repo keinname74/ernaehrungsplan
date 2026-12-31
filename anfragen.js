@@ -218,6 +218,11 @@ async function backupLaden(daten) {
 
 const nummer = (text) => Number(text);
 
+function nummernPruefen(nummern) {
+  if (Array.isArray(nummern) && nummern.every(Number.isSafeInteger)) return nummern;
+  throw new Eingabefehler({ nummern: "Bitte eine Liste von Nummern angeben." });
+}
+
 // Je Zeile: Methode, Adresse, Aufgabe. Die Teile in Klammern bekommt die Aufgabe zuerst, dann
 // die mitgeschickten Daten und den Suchtext. Status 200 gilt, wenn nichts anderes dasteht.
 const WEGE = [
@@ -257,10 +262,7 @@ const WEGE = [
   }],
   // Mehrere Einträge in einem Zug: So lässt sich "Von gestern übernehmen" rückgängig machen.
   ["POST", /^\/api\/eintraege\/entfernen$/, async ({ nummern }) => {
-    if (!Array.isArray(nummern) || !nummern.every(Number.isSafeInteger)) {
-      throw new Eingabefehler({ nummern: "Bitte angeben, welche Einträge entfernt werden sollen." });
-    }
-    await speicher.eintraegeLoeschen(nummern);
+    await speicher.eintraegeLoeschen(nummernPruefen(nummern));
     return { ok: true };
   }],
 
@@ -302,11 +304,8 @@ const WEGE = [
     await mitFreiemNamen(() => speicher.mahlzeitUmbenennen(nummer(id), name));
     return { ok: true };
   }],
-  ["POST", /^\/api\/mahlzeiten\/([0-9]{1,15})\/platz$/, async (id, { richtung }) => {
-    if (!["hoch", "runter"].includes(richtung)) {
-      throw new Eingabefehler({ richtung: "Bitte nach oben oder nach unten wählen." });
-    }
-    await speicher.mahlzeitVerruecken(nummer(id), richtung === "hoch" ? -1 : 1);
+  ["PUT", /^\/api\/mahlzeiten\/reihenfolge$/, async ({ nummern }) => {
+    await speicher.mahlzeitenOrdnen(nummernPruefen(nummern));
     return { ok: true };
   }],
   ["POST", /^\/api\/mahlzeiten\/([0-9]{1,15})\/entfernen$/, (id, daten) => mahlzeitEntfernen(nummer(id), daten)],

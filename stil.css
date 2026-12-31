@@ -341,7 +341,7 @@ input.datum-eingabe.sichtbar[type="date"] {
   .gestern:hover,
   .zeilenkopf:hover .name,
   .mahlzeit-kopf:hover .name,
-  .mz-name:hover span { text-decoration: underline; }
+  .mz-name:hover { text-decoration: underline; }
 }
 
 /* ---------- Kacheln ---------- */
@@ -485,6 +485,8 @@ input.datum-eingabe.sichtbar[type="date"] {
 .kalorien-fuss b { color: var(--tinte); }
 
 /* ---------- Makros: drei Spalten nebeneinander ---------- */
+.makros { padding-bottom: 21px; } /* so ist unter dem Text genau so viel Platz wie in der Kalorien-Karte */
+
 .makros h2 { margin-bottom: 14px; }
 
 .drei {
@@ -551,38 +553,6 @@ input.datum-eingabe.sichtbar[type="date"] {
 .makro-marke { margin-top: 6px; }
 
 .makros > div > .hinweis { margin-top: 14px; }
-
-/* Unter den Makros: die Zeile "Details". Zugeklappt nur das Wort und der Pfeil,
-   aufgeklappt darunter die ganze Tagessumme. */
-.tagessumme:not(:empty) {
-  margin-top: 16px;
-  border-top: 1px solid var(--linie);
-}
-
-.zeilenkopf.weitere {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 18px;
-  padding: 14px 4px 0 0;
-  color: var(--tinte-2);
-  font-size: 13.5px;
-}
-
-.weitere .pfeil { margin-left: auto; }
-
-.tagessumme .mehr { margin: 12px 0 0; }
-
-/* In der Tagessumme steht jeder Wert in einer eigenen Zeile, auch in einer breiten Kachel. */
-.tagessumme .werte { grid-template-columns: minmax(0, 1fr); }
-
-.mehr-titel {
-  margin-bottom: 8px;
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.mehr .hinweis { margin-top: 10px; }
 
 /* ---------- Mahlzeiten ---------- */
 .mahlzeiten {
@@ -1231,6 +1201,10 @@ input::placeholder {
   opacity: 1;
 }
 
+/* Zahlen: Der Finger trifft die ganze Zeile, und die App markiert die Zahl (siehe "Zahlenfelder" in app.js).
+   Erst danach lässt sich im Feld selbst der Cursor setzen. */
+input[inputmode="decimal"]:not(.frei) { pointer-events: none; }
+
 input:focus-visible {
   border-color: var(--akzent);
   outline-offset: 1px;
@@ -1334,9 +1308,30 @@ input[aria-invalid="true"] {
   text-align: right;
 }
 
-/* Hinter dem Prozentfeld eines Makros steht grau, wie viel Gramm das sind. */
-.makro-angaben .mit-einheit input[type="text"] { width: 52px; }
+/* Ein Makro bei "Tagesziele": Die ganze Zeile ist ein Knopf und öffnet die Fläche mit den drei Rädern. */
+.rad-zeile {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
 
+.rad-zeile .mit-einheit { min-height: inherit; } /* so hoch wie die Zeilen mit einem Feld */
+
+.rad-zeile:focus-visible {
+  border-radius: 14px;
+  outline-offset: -3px;
+}
+
+.rad-wert {
+  width: 52px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Hinter dem Prozentwert steht grau, wie viel Gramm das sind. */
 .gramm {
   flex: 0 0 50px;
   color: var(--tinte-2);
@@ -1367,7 +1362,6 @@ input[aria-invalid="true"] {
   position: absolute;
   z-index: -1;
   inset: 0 calc(-1 * var(--innen));
-  pointer-events: none;
 }
 
 .angaben .feld:has(input.markiert)::before { background: var(--warn-grund); }
@@ -1505,6 +1499,91 @@ input[aria-invalid="true"] {
 .pille input:focus-visible + span {
   outline: 3px solid var(--akzent);
   outline-offset: 2px;
+}
+
+/* ---------- Drei Räder nebeneinander: die Makro-Verteilung ---------- */
+.raeder {
+  --rad: 200px; /* so hoch ist ein Rad */
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Ein Balken quer über alle drei Räder: Was darin steht, ist gewählt. */
+.raeder::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 calc(var(--rad) / 2 - 19px);
+  height: 38px;
+  border-radius: 19px;
+  background: var(--beruehrt);
+}
+
+.rad-name {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.rad-name .punkt { margin-right: 6px; }
+
+/* Schmale Handys: Auch "Kohlenhydrate" soll in seine Spalte passen. */
+@media (max-width: 389px) {
+  .rad-name { font-size: 13px; }
+}
+
+.rad-gramm {
+  color: var(--tinte-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rad {
+  position: relative;
+  height: var(--rad);
+  margin-top: 4px;
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none; /* hier wird gedreht und nicht gescrollt */
+}
+
+.rad:focus-visible { outline-offset: -3px; }
+
+/* Die Zahlen liegen alle in der Mitte. Wohin sie sich drehen, legt app.js fest. */
+.rad span,
+.rad::after {
+  position: absolute;
+  top: calc(50% - 18px);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 36px;
+  pointer-events: none; /* Der Finger trifft immer das Rad selbst. */
+}
+
+.rad span {
+  right: calc(50% - 4px);
+  color: var(--tinte-2);
+  font-variant-numeric: tabular-nums;
+  transform-origin: 100% 50%;
+}
+
+.rad .gewaehlt { color: var(--tinte); }
+
+/* Das Prozentzeichen steht fest im Balken. */
+.rad::after {
+  content: "%";
+  left: calc(50% + 9px);
+  color: var(--tinte);
+}
+
+.raeder + .einstellung-summe {
+  margin-top: 14px;
+  text-align: center;
 }
 
 /* ---------- Fenster (Eingaben und Nachfragen) ---------- */
@@ -1662,79 +1741,99 @@ dialog h2:focus { outline: none; }
   font-weight: 500;
 }
 
-/* Fenster "Mahlzeiten bearbeiten": je Zeile der Name, die beiden Pfeile und das Entfernen */
+/* Seite "Mahlzeiten bearbeiten": je Zeile links der Name, rechts der Griff zum Ziehen */
 .mz-liste {
-  display: grid;
-  gap: 2px;
-  margin: 14px -8px 0;
+  margin: 12px -16px 0;
+  -webkit-user-select: none; /* langes Halten markiert keinen Text */
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .mz-zeile {
+  position: relative;
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 8px;
-  border-radius: 16px;
-  transition: background-color 500ms ease;
+  min-height: 52px;
 }
 
-/* Eine eben verschobene Mahlzeit leuchtet kurz auf, damit zu sehen ist, wo sie gelandet ist. */
-.mz-zeile.bewegt {
-  background-color: var(--akzent-spur);
-  transition: none;
+/* Die dünne Linie über jeder Zeile außer der obersten */
+.mz-zeile::before {
+  content: "";
+  position: absolute;
+  inset: 0 16px auto;
+  height: 1px;
+  background: var(--linie);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .mz-zeile { transition: none; }
-}
+.mz-zeile.oberste::before { display: none; }
 
-/* Der Name ist ein Knopf: Antippen benennt die Mahlzeit um. Das zeigt der kleine Stift. */
+/* Die ganze Zeile bis zum Griff ist zum Antippen da. */
 .mz-name {
   flex: 1 1 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
-  min-height: 44px;
-  padding: 6px 4px 6px 0;
+  padding: 14px 4px 14px 16px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
-  font-weight: 700;
+  font-weight: 600;
+  line-height: 1.4;
   text-align: left;
-}
-
-.mz-name span {
-  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.mz-name svg {
-  flex: 0 0 auto;
-  color: var(--tinte-2);
+.mz-griff {
+  flex: 0 0 56px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--rand);
+  cursor: grab;
+  touch-action: none; /* hier wird gezogen und nicht gescrollt */
 }
 
-.mz-knoepfe {
-  display: flex;
-  flex: 0 0 auto;
-  gap: 6px;
+/* Der Finger trifft immer den Griff selbst und nie nur einen seiner Striche. */
+.mz-griff svg { pointer-events: none; }
+
+.mz-name:focus-visible,
+.mz-griff:focus-visible {
+  border-radius: 14px;
+  outline-offset: -4px;
 }
 
-.mz-knoepfe .rund {
-  width: 40px;
-  height: 40px;
+/* Während des Ziehens: Die anderen Zeilen rücken sichtbar zur Seite. Die Dauer steht auch in app.js. */
+.zieht .mz-zeile { transition: transform 170ms ease; }
+
+/* Die gezogene Zeile hebt sich leicht ab und folgt dem Finger ohne Verzögerung. */
+.zieht .mz-zeile.gezogen {
+  z-index: 1;
+  border-radius: 14px;
+  background: linear-gradient(var(--beruehrt), var(--beruehrt)) var(--flaeche);
+  box-shadow: var(--schwebe);
+  transition: none;
 }
 
-/* Am Handy bekommt ein sehr langer Name seine eigene Zeile, die Knöpfe stehen darunter. */
-@media (max-width: 479px) {
-  .mz-zeile.lang { flex-wrap: wrap; }
-
-  .mz-zeile.lang .mz-name { flex-basis: 100%; }
-
-  .mz-zeile.lang .mz-knoepfe { margin-left: auto; }
+/* Losgelassen gleitet sie an ihren neuen Platz. */
+.zieht .mz-zeile.rastet {
+  z-index: 1;
+  border-radius: 14px;
+  background: var(--flaeche);
 }
 
-.mz-eine { margin-top: 8px; }
+.mz-zeile.gezogen::before,
+.mz-zeile.rastet::before { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .zieht .mz-zeile { transition: none; }
+}
+
+/* In der Fläche "Mahlzeit bearbeiten" */
+.knopf.nm-entfernen {
+  width: 100%;
+  margin-top: 16px;
+  color: var(--fehler);
+}
+
+.nm-letzte { margin-top: 14px; }
 
 .knopf.mz-neu,
 .knopf.hz-neu {
@@ -2268,9 +2367,7 @@ dialog h2:focus { outline: none; }
   .knopf.hz-neu { margin-top: 0; }
 
   .mz-liste {
-    --knopf-grund: var(--grund);
-    margin: 14px 0 0;
-    padding: 8px 6px;
+    margin: 12px 0 0;
     border-radius: 20px;
     background: var(--flaeche);
   }
@@ -2449,7 +2546,10 @@ dialog h2:focus { outline: none; }
 
   .flaeche .feld,
   .hz-angaben .feld { margin-top: 2px; }
+
+  .raeder { --rad: 150px; }
 }
+
 /* Im allerersten Augenblick steht die Fläche, noch unsichtbar, schon an ihrem Platz. Das iPhone misst
    nämlich genau dann, ob die Tastatur das Feld verdecken wird, und schöbe sonst alles nach oben. */
 @keyframes von-unten {
@@ -2515,13 +2615,6 @@ dialog h2:focus { outline: none; }
     width: 52px;
     height: 52px;
   }
-
-  /* Mahlzeiten bearbeiten: der Name in einer eigenen Zeile, die Knöpfe darunter */
-  .mz-zeile { flex-wrap: wrap; }
-
-  .mz-name { flex-basis: 100%; }
-
-  .mz-knoepfe { margin-left: auto; }
 }
 
 /* Am Rechner steht das Foto links neben den Werten, und das Fenster wird dafür breiter. */

@@ -134,7 +134,6 @@
             <section class="tafel makros" aria-labelledby="titel-makros">
               <h2 id="titel-makros">Makros</h2>
               <div id="makros"></div>
-              <div class="tagessumme" id="tagessumme"></div>
             </section>
           </div>
 
@@ -396,7 +395,7 @@
                     <p class="foto-hinweis" id="lm-foto-zucker" data-foto-hinweis="zucker" hidden></p>
                     <p class="fehler" id="lm-fehler-zucker" data-fehler="zucker" hidden></p>
                   </div>
-                  <input type="text" inputmode="decimal" id="lm-zucker" name="zucker" placeholder="Optional" autocomplete="off" aria-describedby="lm-foto-zucker lm-fehler-zucker">
+                  <input type="text" inputmode="decimal" id="lm-zucker" name="zucker" placeholder="Optional" data-freiwillig autocomplete="off" aria-describedby="lm-foto-zucker lm-fehler-zucker">
                 </div>
                 <div class="feld">
                   <div class="feld-text">
@@ -420,7 +419,7 @@
                     <p class="foto-hinweis" id="lm-foto-ballaststoffe" data-foto-hinweis="ballaststoffe" hidden></p>
                     <p class="fehler" id="lm-fehler-ballaststoffe" data-fehler="ballaststoffe" hidden></p>
                   </div>
-                  <input type="text" inputmode="decimal" id="lm-ballaststoffe" name="ballaststoffe" placeholder="Optional" autocomplete="off" aria-describedby="lm-foto-ballaststoffe lm-fehler-ballaststoffe">
+                  <input type="text" inputmode="decimal" id="lm-ballaststoffe" name="ballaststoffe" placeholder="Optional" data-freiwillig autocomplete="off" aria-describedby="lm-foto-ballaststoffe lm-fehler-ballaststoffe">
                 </div>
               </div>
               <p class="hinweis angaben-fuss">Leer heißt „unbekannt“, nicht 0. Zahlen kannst du mit Komma schreiben, zum Beispiel 12,5.</p>
@@ -540,9 +539,9 @@
       </header>
       <div class="fensterinhalt">
         <div class="innen">
-          <p class="hinweis">Die Mahlzeiten gelten für alle Tage. Jede Änderung wird sofort gespeichert.</p>
+          <p class="hinweis">Gilt für alle Tage.</p>
+          <!-- Je Mahlzeit eine Zeile: Antippen öffnet die Fläche "Mahlzeit bearbeiten", am Griff rechts lässt sie sich ziehen. -->
           <ul class="mz-liste" id="mz-liste"></ul>
-          <p class="hinweis mz-eine" id="mz-eine" hidden>Mindestens eine Mahlzeit muss bleiben.</p>
           <button type="button" class="knopf mz-neu" id="mz-neu">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
             Mahlzeit hinzufügen
@@ -585,40 +584,27 @@
           </div>
 
           <h3 class="angaben-titel" id="tz-block-makros">Makro-Verteilung</h3>
-          <div class="angaben makro-angaben" role="group" aria-labelledby="tz-block-makros">
-            <div class="feld">
-              <div class="feld-text">
-                <label for="tz-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</label>
-                <p class="fehler" id="tz-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
-              </div>
-              <div class="mit-einheit">
-                <input type="text" inputmode="decimal" id="tz-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="tz-gramm-kohlenhydrate tz-fehler-kohlenhydrate">
-                <span class="einheit">%</span>
-              </div>
+          <!-- Antippen öffnet die Fläche mit den drei Rädern (dialog-raeder). -->
+          <div class="angaben" role="group" aria-labelledby="tz-block-makros">
+            <button type="button" class="feld rad-zeile" aria-haspopup="dialog">
+              <span class="feld-text feld-titel"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-wert-kohlenhydrate"></span><span class="einheit">%</span></span>
               <span class="gramm" id="tz-gramm-kohlenhydrate"></span>
-            </div>
-            <div class="feld">
-              <div class="feld-text">
-                <label for="tz-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</label>
-                <p class="fehler" id="tz-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
-              </div>
-              <div class="mit-einheit">
-                <input type="text" inputmode="decimal" id="tz-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="tz-gramm-eiweiss tz-fehler-eiweiss">
-                <span class="einheit">%</span>
-              </div>
+            </button>
+            <button type="button" class="feld rad-zeile" aria-haspopup="dialog">
+              <span class="feld-text feld-titel"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-wert-eiweiss"></span><span class="einheit">%</span></span>
               <span class="gramm" id="tz-gramm-eiweiss"></span>
-            </div>
-            <div class="feld">
-              <div class="feld-text">
-                <label for="tz-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</label>
-                <p class="fehler" id="tz-fehler-fett" data-fehler="fett" hidden></p>
-              </div>
-              <div class="mit-einheit">
-                <input type="text" inputmode="decimal" id="tz-fett" name="fett" autocomplete="off" aria-describedby="tz-gramm-fett tz-fehler-fett">
-                <span class="einheit">%</span>
-              </div>
+            </button>
+            <button type="button" class="feld rad-zeile" aria-haspopup="dialog">
+              <span class="feld-text feld-titel"><span class="punkt fett" aria-hidden="true"></span>Fett</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-wert-fett"></span><span class="einheit">%</span></span>
               <span class="gramm" id="tz-gramm-fett"></span>
-            </div>
+            </button>
+            <!-- Was auf den drei Rädern gewählt ist -->
+            <input type="hidden" id="tz-kohlenhydrate" name="kohlenhydrate">
+            <input type="hidden" id="tz-eiweiss" name="eiweiss">
+            <input type="hidden" id="tz-fett" name="fett">
           </div>
           <p class="einstellung-summe" id="tz-summe" aria-live="polite"></p>
           <p class="fehler" data-fehler="summe" hidden></p>
@@ -719,26 +705,68 @@
     </form>
   </dialog>
 
-  <!-- Fläche von unten: Name einer Mahlzeit (neu anlegen oder umbenennen) -->
+  <!-- Fläche von unten: eine Mahlzeit umbenennen oder entfernen, oder eine neue anlegen -->
   <dialog id="dialog-name" class="flaeche" aria-labelledby="nm-titel">
     <form id="nm-formular" novalidate>
       <header class="fensterkopf">
         <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
-        <h2 id="nm-titel" tabindex="-1" autofocus>Mahlzeit umbenennen</h2>
+        <h2 id="nm-titel" tabindex="-1" autofocus>Mahlzeit bearbeiten</h2>
         <button type="submit" class="kopf-ja">Speichern</button>
       </header>
       <div class="fensterinhalt">
-        <p class="hinweis" id="nm-text"></p>
+        <p class="hinweis" id="nm-neu" hidden>Die neue Mahlzeit steht zuerst ganz unten. Am Griff ziehst du sie an ihren Platz.</p>
         <div class="feld">
           <label for="nm-name">Name</label>
           <input type="text" id="nm-name" name="name" maxlength="40" autocomplete="off" enterkeyhint="done" aria-describedby="nm-fehler-name">
           <p class="fehler" id="nm-fehler-name" data-fehler="name" hidden></p>
         </div>
         <p class="fehler" data-fehler="allgemein" hidden></p>
+        <button type="button" class="knopf nm-entfernen" id="nm-entfernen" hidden>Mahlzeit entfernen</button>
+        <p class="hinweis nm-letzte" id="nm-letzte" hidden>Mindestens eine Mahlzeit muss bleiben.</p>
       </div>
       <div class="dialog-knoepfe">
         <button type="button" class="knopf" data-schliessen>Abbrechen</button>
         <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fläche von unten: die Makro-Verteilung mit drei Rädern. Sie liegt über der Seite "Tagesziele" und gibt ihr nur
+       die Zahlen zurück. Gespeichert wird erst dort. -->
+  <dialog id="dialog-raeder" class="flaeche" aria-labelledby="rd-titel">
+    <form id="rd-formular" novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
+        <h2 id="rd-titel" tabindex="-1" autofocus>Makro-Verteilung</h2>
+        <button type="submit" class="kopf-ja">Übernehmen</button>
+      </header>
+      <div class="fensterinhalt">
+        <div class="raeder" id="rd-raeder">
+          <div class="rad-spalte">
+            <p class="rad-name" id="rd-name-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</p>
+            <p class="rad-gramm" id="rd-gramm-kohlenhydrate"></p>
+            <div class="rad" id="rd-rad-kohlenhydrate" role="slider" aria-orientation="vertical" tabindex="0" aria-labelledby="rd-name-kohlenhydrate" aria-valuemin="0" aria-valuemax="100"></div>
+            <input type="hidden" id="rd-kohlenhydrate" name="kohlenhydrate">
+          </div>
+          <div class="rad-spalte">
+            <p class="rad-name" id="rd-name-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</p>
+            <p class="rad-gramm" id="rd-gramm-eiweiss"></p>
+            <div class="rad" id="rd-rad-eiweiss" role="slider" aria-orientation="vertical" tabindex="0" aria-labelledby="rd-name-eiweiss" aria-valuemin="0" aria-valuemax="100"></div>
+            <input type="hidden" id="rd-eiweiss" name="eiweiss">
+          </div>
+          <div class="rad-spalte">
+            <p class="rad-name" id="rd-name-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</p>
+            <p class="rad-gramm" id="rd-gramm-fett"></p>
+            <div class="rad" id="rd-rad-fett" role="slider" aria-orientation="vertical" tabindex="0" aria-labelledby="rd-name-fett" aria-valuemin="0" aria-valuemax="100"></div>
+            <input type="hidden" id="rd-fett" name="fett">
+          </div>
+        </div>
+        <p class="einstellung-summe" id="rd-summe" aria-live="polite"></p>
+        <p class="fehler" data-fehler="allgemein" hidden></p>
+      </div>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Übernehmen</button>
       </div>
     </form>
   </dialog>

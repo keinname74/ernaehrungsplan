@@ -74,7 +74,7 @@ const ZEICHEN = {
   hoch: "M6 14.5l6-6 6 6",
   runter: "M6 9.5l6 6 6-6",
   weg: "M7 7l10 10M17 7L7 17",
-  stift: "M4.5 19.5h3.6L19 8.6 15.4 5 4.5 15.9zM13.4 7l3.6 3.6",
+  griff: "M5 8h14M5 12h14M5 16h14",
   haken: "M5.5 12.8l4.2 4.2 8.8-9.6",
 };
 
@@ -241,6 +241,7 @@ function beimAbsenden(formular, aufgabe) {
     if (formular.dataset.laeuft) return;
     formular.dataset.laeuft = "ja";
     try {
+      zahlErgaenzen();
       await aufgabe();
     } catch (fehler) {
       fehlerMelden(fehler);
@@ -276,7 +277,7 @@ const beimOeffnen = new WeakMap(); // was in jedem Fenster stand, als es aufging
 /** Alles, was in einem Fenster eingegeben oder gewählt ist, als Text. Suche und Dateien zählen nicht. */
 function eingabenIn(fenster) {
   const felder = fenster.querySelectorAll('input:not([type="search"]):not([type="file"]):not(.tastatur-halter)');
-  return JSON.stringify([...felder].map((feld) => (feld.type === "radio" ? feld.checked : feld.value.trim())));
+  return JSON.stringify([...felder].map((feld) => (feld.type === "radio" ? feld.checked : wertVon(feld).trim())));
 }
 
 /**
@@ -316,6 +317,140 @@ async function zurueck(fenster) {
   if (nurMenge) hzSchritt(null);
   else if (fenster === $("dialog-start")) await einrichtenSpaeter();
   else fenster.close();
+}
+
+// ---------------------------------------------------------------------------
+// Zahlenfelder: Antippen markiert die ganze Zahl
+// ---------------------------------------------------------------------------
+//
+// Das erste Tippen irgendwo in die Zeile markiert die Zahl, und die erste Ziffer ersetzt sie ganz. Ein zweites
+// Tippen setzt den Cursor: links von der Mitte der Zahl steht er vor ihr, rechts davon dahinter.
+//
+// Der Finger trifft dabei immer die Zeile und nie das Feld selbst (siehe stil.css). Tippt man am iPhone direkt
+// in ein Feld, setzt es dort danach noch selbst den Cursor, und die Markierung wäre wieder weg. Erst wenn das
+// Feld "frei" ist, also nach der ersten Ziffer oder dem zweiten Tippen, bedient man es direkt.
+
+const MARKIERUNG_PRUEFEN_MS = [0, 80, 320, 250]; // in diesen Abständen sieht die App nach, ob die Markierung noch steht
+const TASTATUR_KOMMT_MS = 1500; // Spätestens dann ist die Tastatur nach dem Antippen offen.
+
+let zahl = null; // das aktive Zahlenfeld: { feld, vorher, hinweis, seit, frisch, geleert, pause }
+let markierungHaelt = true; // sonst gilt die Ersatzlösung (siehe zahlLeeren)
+
+/** Was in einem Feld gilt. Ist ein Pflichtfeld gerade leer, zählt noch der vorherige Wert. */
+function wertVon(feld) {
+  const leer = zahl && zahl.feld === feld && feld.value.trim() === "";
+  return leer && (zahl.geleert || !("freiwillig" in feld.dataset)) ? zahl.vorher : feld.value;
+}
+
+/** Ein Zahlenfeld ist aktiv geworden: angetippt oder über die Pfeile über der Tastatur. */
+function zahlAktiv(feld) {
+  zahlAbschliessen();
+  zahl = { feld, vorher: feld.value, hinweis: feld.placeholder, seit: Date.now(), frisch: true, geleert: false, pause: false };
+  if (feld.value === "") zahlFreigeben(); // Hier gibt es nichts zu markieren.
+  else if (markierungHaelt) zahlMarkieren(zahl);
+  else zahlLeeren();
+}
+
+/** Markiert die ganze Zahl und sieht noch ein paarmal nach, bis die Tastatur sicher offen ist. */
+function zahlMarkieren(stand, runde = 0) {
+  if (stand !== zahl || !stand.frisch) return; // schon verlassen, getippt oder ein zweites Mal angetippt
+  const { feld } = stand;
+  if (feld.selectionStart !== 0 || feld.selectionEnd !== feld.value.length) {
+    if (runde === MARKIERUNG_PRUEFEN_MS.length) {
+      zahlLeeren();
+      return;
+    }
+    feld.setSelectionRange(0, feld.value.length);
+  }
+  if (runde < MARKIERUNG_PRUEFEN_MS.length) setTimeout(zahlMarkieren, MARKIERUNG_PRUEFEN_MS[runde], stand, runde + 1);
+}
+
+/** Die Ersatzlösung, falls auf einem Gerät keine Markierung stehen bleibt: leeres Feld, die alte Zahl steht grau darin. */
+function zahlLeeren() {
+  const { feld } = zahl;
+  markierungHaelt = false;
+  Object.assign(zahl, { vorher: feld.value, geleert: true });
+  feld.placeholder = feld.value;
+  feld.value = "";
+}
+
+/** Ab jetzt bedient man das Feld selbst. */
+function zahlFreigeben() {
+  const { feld, vorher, hinweis, geleert } = zahl;
+  if (geleert && feld.value === "") feld.value = vorher;
+  feld.placeholder = hinweis;
+  feld.classList.add("frei");
+  Object.assign(zahl, { frisch: false, geleert: false });
+}
+
+/** Blieb ein Pflichtfeld leer, steht dort wieder der vorherige Wert. */
+function zahlErgaenzen() {
+  if (!zahl || wertVon(zahl.feld) === zahl.feld.value) return;
+  const { feld, vorher, geleert } = zahl;
+  feld.value = vorher;
+  if (!geleert) feld.dispatchEvent(new Event("input", { bubbles: true })); // damit auch die Gramm wieder stimmen
+}
+
+/** Das Zahlenfeld wird verlassen. */
+function zahlAbschliessen() {
+  if (!zahl) return;
+  zahlErgaenzen();
+  zahl.feld.placeholder = zahl.hinweis;
+  zahl.feld.classList.remove("frei");
+  zahl = null;
+}
+
+/** Wo auf dem Bildschirm die Mitte der Zahl ist. */
+function mitteDerZahl(feld) {
+  const stil = getComputedStyle(feld);
+  const kasten = feld.getBoundingClientRect();
+  const stift = document.createElement("canvas").getContext("2d");
+  stift.font = `${stil.fontWeight} ${stil.fontSize} ${stil.fontFamily}`;
+  const halb = stift.measureText(feld.value).width / 2;
+  if (stil.textAlign === "right") return kasten.right - parseFloat(stil.paddingRight) - halb;
+  return kasten.left + parseFloat(stil.paddingLeft) + halb;
+}
+
+function zeileAngetippt(feld, ereignis) {
+  ereignis.preventDefault(); // Der Name in der Zeile würde das Feld sonst noch einmal aktivieren.
+  if (document.activeElement === feld) {
+    // Ist das Feld aktiv, aber keine Tastatur da (etwa nach einem Wechsel der App), beginnt es von vorn.
+    const tastatur = !MIT_FINGER || document.documentElement.classList.contains("tastatur");
+    if (zahl && (tastatur || Date.now() - zahl.seit < TASTATUR_KOMMT_MS)) {
+      zahlFreigeben();
+      const stelle = ereignis.clientX < mitteDerZahl(feld) ? 0 : feld.value.length;
+      feld.setSelectionRange(stelle, stelle);
+      return;
+    }
+    feld.blur();
+  }
+  feld.focus(); // weiter geht es in zahlAktiv
+}
+
+for (const feld of document.querySelectorAll('input[inputmode="decimal"]:not(.tastatur-halter)')) {
+  feld.addEventListener("focus", () => {
+    if (zahl && zahl.feld === feld && zahl.pause) zahl.pause = false; // zurück in der App: Alles bleibt, wie es war.
+    else zahlAktiv(feld);
+  });
+  feld.addEventListener("blur", () => {
+    if (!zahl || zahl.feld !== feld) return;
+    if (document.activeElement === feld) zahl.pause = true; // Nur die App ist in den Hintergrund gegangen.
+    else zahlAbschliessen();
+  });
+  feld.addEventListener("input", () => {
+    if (zahl && zahl.feld === feld) zahlFreigeben();
+  });
+  // Mit den Pfeiltasten einer echten Tastatur lässt sich die Markierung gleich verlassen.
+  feld.addEventListener("keydown", () => {
+    if (zahl && zahl.feld === feld && !zahl.geleert) zahlFreigeben();
+  });
+  const zeile = feld.closest(".feld");
+  zeile.addEventListener("mousedown", (ereignis) => {
+    if (ereignis.target !== feld) ereignis.preventDefault(); // sonst ginge die Tastatur beim zweiten Tippen kurz zu
+  });
+  zeile.addEventListener("click", (ereignis) => {
+    if (ereignis.target !== feld) zeileAngetippt(feld, ereignis);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -593,9 +728,9 @@ function aufklappbar(schluessel, kopfKlasse, kopfKinder, inhalt) {
 }
 
 /**
- * Klappt alles zu, was zu einem Tag gehört und aufgeklappt war: die Zeile "Details", die
- * Summen der Mahlzeiten, die einzelnen Einträge und die Zeilen unter "Nährwerte". Was in
- * der Liste der Lebensmittel aufgeklappt ist, bleibt offen.
+ * Klappt alles zu, was zu einem Tag gehört und aufgeklappt war: die Summen der Mahlzeiten, die
+ * einzelnen Einträge und die Zeilen unter "Nährwerte". Was in der Liste der Lebensmittel
+ * aufgeklappt ist, bleibt offen.
  */
 function tagZuklappen() {
   for (const schluessel of [...offen]) {
@@ -678,14 +813,12 @@ async function tagLaden(still = false) {
   vortagStand = davor;
   const inhalt = JSON.stringify([tag, davor !== null]);
   if (gezeigterTag === datum && gezeigterTagInhalt === inhalt) return; // nichts Neues: Seite so lassen
-  // Bei einem anderen Tag ist wieder alles zugeklappt: "Details", die Summen der Mahlzeiten
-  // und die Einträge. Am selben Tag bleibt offen, was offen ist, auch wenn die Seite ihre
-  // Zahlen neu holt.
+  // Bei einem anderen Tag ist wieder alles zugeklappt: die Summen der Mahlzeiten und die
+  // Einträge. Am selben Tag bleibt offen, was offen ist, auch wenn die Seite ihre Zahlen neu holt.
   if (gezeigterTag !== datum) tagZuklappen();
   tagStand = tag;
   kalorienzielZeigen(tag.kalorienziel);
   makrosZeigen(tag.makros, tag.kalorienziel);
-  tagessummeZeigen(tag);
   naehrwerteZeigen(tag);
   $("mahlzeiten").replaceChildren(...tag.mahlzeiten.map(mahlzeitZeigen));
   $("tag-kopieren").disabled = tag.anzahl_eintraege === 0;
@@ -706,7 +839,6 @@ function tagNichtGeladen(datum) {
   }
   $("makros").replaceChildren();
   $("makros").closest(".tafel").hidden = true; // eine leere Kachel sähe nur verwirrend aus
-  $("tagessumme").replaceChildren();
   $("mahlzeiten").replaceChildren();
   $("tag-kopieren").disabled = true;
   $("gestern-uebernehmen").hidden = true;
@@ -874,36 +1006,6 @@ function makrosZeigen(makros, ziel) {
     );
   }
   $("makros").replaceChildren(...teile);
-}
-
-/**
- * Unter den Makros: die Zeile "Details". Zugeklappt zeigt sie keine Werte, nur das Wort
- * und den Pfeil. Aufgeklappt steht darunter die ganze Tagessumme, jeder Wert in einer
- * eigenen Zeile, auch "Zucker" und "Ballaststoffe". Nach dem Laden der Seite und
- * bei jedem Wechsel auf einen anderen Tag ist die Zeile zugeklappt (siehe tagLaden).
- */
-function tagessummeZeigen(tag) {
-  const summe = tag.tagessumme;
-  // Vorleseprogramme hören dazu, worum es geht. Zu sehen ist nur "Details".
-  const kopf = [
-    el("span", {}, "Details", el("span", { klasse: "nur-vorlesen", text: " zur Tagessumme" })),
-  ];
-
-  const inhalt = [
-    el("p", { klasse: "mehr-titel", text: "Tagessumme" }),
-    werteListe((spalte) => summenInhalt(summe[spalte.feld], spalte.einheit)),
-  ];
-  if (SPALTEN.some((spalte) => summe[spalte.feld].unvollstaendig)) {
-    inhalt.push(
-      el("p", {
-        klasse: "hinweis",
-        text:
-          "„unvollständig“ heißt: Bei mindestens einem Lebensmittel fehlt dieser Wert. " +
-          "Die Zahl zeigt nur, was bekannt ist.",
-      })
-    );
-  }
-  $("tagessumme").replaceChildren(...aufklappbar("tag", "zeilenkopf weitere", kopf, inhalt));
 }
 
 // ----- Mahlzeiten -----
@@ -1368,6 +1470,7 @@ let mzLaeuft = false; // solange eine Änderung gespeichert wird, nimmt das Fens
 
 /** Füllt die Seite mit der Liste der eigenen Mahlzeiten. Ergebnis: ob das geklappt hat. */
 function mahlzeitenFuellen() {
+  mzLaeuft = false;
   fehlerLeeren($("mz-formular"));
   mzMelden("");
   return mahlzeitenHolen();
@@ -1399,111 +1502,155 @@ async function nachMahlzeitenAenderung() {
   await staendeLaden(); // die Anzahl in den Einstellungen
 }
 
-/** Schreibt unter die Liste, was zuletzt geschehen ist. Vorleseprogramme lesen es vor. */
-function mzMelden(text) {
+/** Schreibt unter die Liste, was zuletzt geschehen ist. `nurVorlesen`: Zu sehen ist es nicht, nur zu hören. */
+function mzMelden(text, nurVorlesen = false) {
   $("mz-stand").textContent = text;
+  $("mz-stand").classList.toggle("nur-vorlesen", nurVorlesen);
 }
 
 function mzZeile(nummer) {
   return $("mz-liste").querySelector(`[data-mahlzeit="${nummer}"]`);
 }
 
-/** Je Mahlzeit: ihr Name (Antippen benennt sie um), die Pfeile und der Knopf zum Entfernen. */
+/** Je Mahlzeit eine Zeile: links der Name, rechts der Griff. Bei nur einer gibt es nichts zu ziehen. */
 function mahlzeitenZeigen() {
-  const letzte = mzListe.length <= 1;
-  $("mz-eine").hidden = !letzte;
-  const knopf = (bild, art, beschriftung, gesperrt, aufgabe) =>
-    el(
-      "button",
-      {
-        type: "button",
-        klasse: "rund",
-        "data-art": art,
-        "aria-label": beschriftung,
-        disabled: gesperrt,
-        onclick: sicher(aufgabe),
-      },
-      zeichen(bild)
-    );
   $("mz-liste").replaceChildren(
     ...mzListe.map((mahlzeit, stelle) =>
       el(
         "li",
-        {
-          // Ein sehr langer Name bekommt am Handy eine eigene Zeile, die Knöpfe stehen darunter.
-          klasse: `mz-zeile${mahlzeit.name.length > 24 ? " lang" : ""}`,
-          "data-mahlzeit": String(mahlzeit.id),
-        },
-        el(
-          "button",
-          {
-            type: "button",
-            klasse: "mz-name",
-            "aria-label": `„${mahlzeit.name}“ umbenennen`,
-            onclick: () => nameOeffnen(mahlzeit),
-          },
-          el("span", { text: mahlzeit.name }),
-          zeichen("stift", 18, 2)
-        ),
-        el(
-          "div",
-          { klasse: "mz-knoepfe" },
-          knopf("hoch", "hoch", `„${mahlzeit.name}“ nach oben schieben`, stelle === 0, () =>
-            mahlzeitRuecken(mahlzeit, "hoch")
-          ),
-          knopf(
-            "runter",
-            "runter",
-            `„${mahlzeit.name}“ nach unten schieben`,
-            stelle === mzListe.length - 1,
-            () => mahlzeitRuecken(mahlzeit, "runter")
-          ),
-          knopf("weg", "weg", `„${mahlzeit.name}“ entfernen`, letzte, () => mahlzeitEntfernen(mahlzeit))
-        )
+        { klasse: `mz-zeile${stelle === 0 ? " oberste" : ""}`, "data-mahlzeit": String(mahlzeit.id) },
+        el("button", { type: "button", klasse: "mz-name", text: mahlzeit.name, onclick: () => nameOeffnen(mahlzeit) }),
+        mzListe.length > 1 &&
+          el(
+            "button",
+            { type: "button", klasse: "mz-griff", "aria-label": `„${mahlzeit.name}“ verschieben` },
+            zeichen("griff", 22, 1.8)
+          )
       )
     )
   );
 }
 
-/** Schiebt eine Mahlzeit um einen Platz nach oben oder unten. */
-async function mahlzeitRuecken(mahlzeit, richtung) {
-  if (mzLaeuft) return;
+const MZ_RASTEN_MS = 170; // so lange dauert das Einrasten nach dem Loslassen, siehe .mz-zeile in stil.css
+const MZ_RAND = 64; // so nah am oberen oder unteren Rand rollt eine lange Liste weiter
+
+/**
+ * Ziehen am Griff: Die Zeile folgt dem Finger. Schiebt sie sich über die Mitte einer anderen, macht diese
+ * Platz. Beim Loslassen rastet sie ein, und die neue Reihenfolge ist gespeichert.
+ */
+function mahlzeitZiehen(ereignis) {
+  const griff = ereignis.target.closest(".mz-griff");
+  if (!griff || !ereignis.isPrimary || ereignis.button !== 0 || mzLaeuft) return;
   mzLaeuft = true;
-  try {
-    fehlerLeeren($("mz-formular"));
-    const antwort = await api("POST", `/api/mahlzeiten/${mahlzeit.id}/platz`, { richtung });
-    await nachMahlzeitenAenderung();
-    if (!antwort.ok) {
-      fehlerZeigen($("mz-formular"), antwort.inhalt);
-      return;
+  mzMelden("");
+  fehlerLeeren($("mz-formular"));
+
+  const liste = $("mz-liste");
+  const inhalt = liste.closest(".fensterinhalt");
+  const zeilen = [...liste.children];
+  const zeile = griff.closest(".mz-zeile");
+  const von = zeilen.indexOf(zeile);
+  // Wo jede Zeile steht und wie hoch sie ist. Lange Namen brechen um, darum sind nicht alle gleich hoch.
+  const oben = zeilen.map((eine) => eine.offsetTop);
+  const hoch = zeilen.map((eine) => eine.offsetHeight);
+  const letzte = zeilen.length - 1;
+  // Weiter als bis zum Anfang und zum Ende der Liste geht es nicht.
+  const hoechstens = [oben[0] - oben[von], oben[letzte] + hoch[letzte] - hoch[von] - oben[von]];
+  const anfang = ereignis.clientY + inhalt.scrollTop;
+  let finger = ereignis.clientY;
+  let nach = von;
+  let bild = 0;
+  const ENDE = ["pointerup", "pointercancel"]; // losgelassen oder vom iPhone unterbrochen
+
+  const folgen = () => {
+    const weg = Math.min(hoechstens[1], Math.max(hoechstens[0], finger + inhalt.scrollTop - anfang));
+    zeile.style.transform = `translateY(${weg}px)`;
+    const oberkante = oben[von] + weg;
+    nach = von;
+    zeilen.forEach((eine, stelle) => {
+      if (stelle === von) return;
+      const mitte = oben[stelle] + hoch[stelle] / 2;
+      const macht = stelle < von ? oberkante < mitte : oberkante + hoch[von] > mitte; // Macht sie Platz?
+      const richtung = stelle < von ? 1 : -1;
+      if (macht) nach -= richtung;
+      eine.style.transform = macht ? `translateY(${richtung * hoch[von]}px)` : "";
+      eine.classList.toggle("oberste", stelle + (macht ? richtung : 0) === 0);
+    });
+    return weg;
+  };
+
+  // Passt die Liste nicht auf den Bildschirm, rollt sie weiter, solange die Zeile am Rand gehalten wird.
+  const rollen = () => {
+    if (!zeile.isConnected) return; // Die Seite wurde inzwischen neu aufgebaut.
+    const { top, bottom } = inhalt.getBoundingClientRect();
+    const zuHoch = Math.max(0, top + MZ_RAND - finger);
+    const zuTief = Math.max(0, finger - bottom + MZ_RAND);
+    const weg = folgen();
+    if (zuHoch && weg > hoechstens[0]) inhalt.scrollTop -= Math.min(10, zuHoch / 5);
+    else if (zuTief && weg < hoechstens[1]) inhalt.scrollTop += Math.min(10, zuTief / 5);
+    bild = requestAnimationFrame(rollen);
+  };
+
+  const bewegen = (bewegung) => {
+    finger = bewegung.clientY;
+  };
+  const beenden = (ende) => {
+    cancelAnimationFrame(bild);
+    griff.removeEventListener("pointermove", bewegen);
+    for (const art of ENDE) griff.removeEventListener(art, beenden);
+    if (ende.type === "pointerup") {
+      finger = ende.clientY;
+      folgen();
+    } else {
+      nach = von; // vom iPhone unterbrochen, zum Beispiel durch einen Anruf: Dann bleibt alles, wie es war.
     }
-    const zeile = mzZeile(mahlzeit.id);
-    if (!zeile) return;
-    const stelle = mzListe.findIndex((eine) => eine.id === mahlzeit.id) + 1;
-    mzMelden(`„${mahlzeit.name}“ steht jetzt an ${stelle}. Stelle.`);
-    // Die verschobene Zeile leuchtet kurz auf, damit zu sehen ist, wo sie gelandet ist.
-    zeile.classList.add("bewegt");
-    setTimeout(() => zeile.classList.remove("bewegt"), 700);
-    // Der Pfeil bleibt angewählt: So lässt sich dieselbe Mahlzeit mit der Tastatur weiterschieben.
-    const pfeil =
-      zeile.querySelector(`[data-art="${richtung}"]:not(:disabled)`) ||
-      zeile.querySelector('[data-art="hoch"]:not(:disabled), [data-art="runter"]:not(:disabled)');
-    if (pfeil) pfeil.focus();
+    sicher(mahlzeitEinrasten)(zeilen, von, nach, oben, hoch);
+  };
+
+  griff.setPointerCapture(ereignis.pointerId);
+  griff.addEventListener("pointermove", bewegen);
+  for (const art of ENDE) griff.addEventListener(art, beenden);
+  liste.classList.add("zieht");
+  zeile.classList.add("gezogen");
+  bild = requestAnimationFrame(rollen);
+}
+
+/** Nach dem Loslassen: Gespeichert wird sofort, während die Zeile noch an ihren Platz gleitet. */
+async function mahlzeitEinrasten(zeilen, von, nach, oben, hoch) {
+  try {
+    const zeile = zeilen[von];
+    const platz = nach > von ? oben[nach] + hoch[nach] - hoch[von] : oben[nach];
+    zeile.classList.replace("gezogen", "rastet");
+    zeile.style.transform = `translateY(${platz - oben[von]}px)`;
+    if (nach === von) for (const eine of zeilen) if (eine !== zeile) eine.style.transform = "";
+
+    const neue = [...mzListe];
+    neue.splice(nach, 0, ...neue.splice(von, 1));
+    const gespeichert =
+      nach === von ? null : api("PUT", "/api/mahlzeiten/reihenfolge", { nummern: neue.map((eine) => eine.id) });
+    await new Promise((weiter) => setTimeout(weiter, MZ_RASTEN_MS));
+    const antwort = await gespeichert;
+    if (antwort && antwort.ok) mzMelden(`„${mzListe[von].name}“ steht jetzt an ${nach + 1}. Stelle.`, true);
+    await nachMahlzeitenAenderung(); // zeichnet die Liste neu, genau so, wie sie jetzt aussieht
+    if (antwort && !antwort.ok) fehlerZeigen($("mz-formular"), antwort.inhalt);
   } finally {
+    $("mz-liste").classList.remove("zieht");
     mzLaeuft = false;
   }
 }
 
-// ----- Name einer Mahlzeit: neu anlegen oder umbenennen -----
+// ----- Fläche für eine Mahlzeit: umbenennen, entfernen oder neu anlegen -----
 
-let nmMahlzeit = null; // die Mahlzeit, die umbenannt wird. null: Es wird eine neue angelegt.
+let nmMahlzeit = null; // die Mahlzeit, um die es geht. null: Es wird eine neue angelegt.
 
 function nameOeffnen(mahlzeit) {
+  if (mzLaeuft) return; // Eine andere wird gerade gezogen.
   nmMahlzeit = mahlzeit;
-  $("nm-titel").textContent = mahlzeit ? "Mahlzeit umbenennen" : "Neue Mahlzeit";
-  $("nm-text").textContent = mahlzeit
-    ? "Alle Einträge darin bleiben erhalten. Der neue Name gilt für alle Tage, auch für vergangene."
-    : "Die neue Mahlzeit steht zuerst ganz unten. Mit den Pfeilen schiebst du sie an ihren Platz.";
+  $("nm-titel").textContent = mahlzeit ? "Mahlzeit bearbeiten" : "Neue Mahlzeit";
+  $("nm-neu").hidden = Boolean(mahlzeit);
+  // Die letzte Mahlzeit lässt sich nicht entfernen. Dann steht statt des Knopfs da, warum.
+  $("nm-entfernen").hidden = !mahlzeit || mzListe.length <= 1;
+  $("nm-letzte").hidden = !mahlzeit || mzListe.length > 1;
   fehlerLeeren($("nm-formular"));
   fehlerLeeren($("mz-formular"));
   $("nm-name").value = mahlzeit ? mahlzeit.name : "";
@@ -1543,7 +1690,7 @@ let efMahlzeit = null; // die Mahlzeit, zu der das Fenster mit der Nachfrage ger
  */
 async function mahlzeitEntfernen(mahlzeit) {
   if (mzLaeuft) return;
-  fehlerLeeren($("mz-formular"));
+  fehlerLeeren($("nm-formular"));
   if (mahlzeit.eintraege_ab_heute > 0) {
     entfernenOeffnen(mahlzeit);
     return;
@@ -1559,14 +1706,14 @@ async function mahlzeitEntfernen(mahlzeit) {
     const antwort = await api("POST", `/api/mahlzeiten/${mahlzeit.id}/entfernen`, {});
     await nachMahlzeitenAenderung();
     if (antwort.ok) {
+      $("dialog-name").close();
       mzMelden(`„${mahlzeit.name}“ entfernt.`);
-      $("mz-neu").focus();
     } else if (antwort.inhalt.eintraege_ab_heute) {
       // Inzwischen wurde doch etwas eingetragen (zum Beispiel in einem zweiten Fenster): erst nachfragen.
       const neu = mzListe.find((eine) => eine.id === mahlzeit.id);
       if (neu) entfernenOeffnen(neu);
     } else {
-      fehlerZeigen($("mz-formular"), antwort.inhalt);
+      fehlerZeigen($("nm-formular"), antwort.inhalt);
     }
   } finally {
     mzLaeuft = false;
@@ -1617,6 +1764,7 @@ beimAbsenden($("ef-formular"), async () => {
     return;
   }
   $("dialog-entfernen").close();
+  $("dialog-name").close();
   const ziel = mzListe.find((eine) => eine.id === angaben.ziel);
   await nachMahlzeitenAenderung();
   const { verschoben, geloescht } = antwort.inhalt;
@@ -1627,7 +1775,6 @@ beimAbsenden($("ef-formular"), async () => {
     text += ` ${geloescht === 1 ? "1 Eintrag wurde" : `${geloescht} Einträge wurden`} gelöscht.`;
   }
   mzMelden(text);
-  $("mz-neu").focus();
 });
 
 // ---------------------------------------------------------------------------
@@ -2361,6 +2508,7 @@ function nebenanWegstellen() {
 /** Das Fenster wurde schmaler oder breiter, oder ein Tablet wurde gedreht. Was getippt ist, geht dabei mit. */
 async function unterseiteUmstellen() {
   if (zustand.seite !== "einstellungen") return;
+  $("dialog-raeder").close(); // sonst läge die Fläche über einer Seite, die gerade umzieht
   if (AM_HANDY.matches) {
     const fenster = nebenan();
     const mitnehmen = fenster && getippt(fenster);
@@ -2414,26 +2562,33 @@ async function zieleFuellen() {
   return true;
 }
 
-/** Bei jedem Tippen: die Gramm hinter jedem Makro und darunter, ob alles verteilt ist. Speichern geht nur bei 100 %. */
+/** Der Prozentwert eines Makros, "tz" auf der Seite und "rd" auf den Rädern. */
+function prozentAus(seite, feld) {
+  const text = $(`${seite}-${feld}`).value;
+  return /^[0-9]{1,3}$/.test(text) ? Number(text) : 0;
+}
+
+/** Der Satz unter der Verteilung. Der grüne Knopf oben rechts geht nur bei genau 100 %. */
+function summeZeigen(seite, summe) {
+  let text = "Zusammen 100 %";
+  if (summe < 100) text = `Noch ${100 - summe} % zu verteilen`;
+  else if (summe > 100) text = `${summe - 100} % zu viel`;
+  textSetzen($(`${seite}-summe`), text);
+  $(`${seite}-summe`).classList.toggle("passt", summe === 100);
+  for (const knopf of $(`${seite}-formular`).querySelectorAll('[type="submit"]')) knopf.disabled = summe !== 100;
+}
+
+/** Bei jeder Änderung: Prozent und Gramm hinter jedem Makro und darunter, ob alles verteilt ist. */
 function zieleAnsehen() {
   const kcal = kcalAus("tz-kcal");
   let summe = 0;
-  let lesbar = true;
   for (const feld of MAKRO_FELDER) {
-    const text = $(`tz-${feld}`).value.trim();
-    const prozent = /^[0-9]{1,3}$/.test(text) ? Number(text) : null;
-    if (prozent !== null) summe += prozent;
-    else if (text !== "") lesbar = false; // ein leeres Feld zählt als 0
-    $(`tz-gramm-${feld}`).textContent = kcal === null || prozent === null ? "" : `${grammAus(kcal, prozent, feld)} g`;
+    const prozent = prozentAus("tz", feld);
+    summe += prozent;
+    $(`tz-wert-${feld}`).textContent = prozent;
+    $(`tz-gramm-${feld}`).textContent = kcal === null ? "" : `${grammAus(kcal, prozent, feld)} g`;
   }
-  const passt = lesbar && summe === 100;
-  let text = "Zusammen 100 %";
-  if (!lesbar) text = "Bitte nur ganze Zahlen eingeben";
-  else if (summe < 100) text = `Noch ${100 - summe} % zu verteilen`;
-  else if (summe > 100) text = `${summe - 100} % zu viel`;
-  $("tz-summe").textContent = text;
-  $("tz-summe").classList.toggle("passt", passt);
-  for (const knopf of $("tz-formular").querySelectorAll('[type="submit"]')) knopf.disabled = !passt;
+  summeZeigen("tz", summe);
 }
 
 beimAbsenden($("tz-formular"), async () => {
@@ -2442,6 +2597,175 @@ beimAbsenden($("tz-formular"), async () => {
   const antwort = await api("PUT", "/api/tagesziele", daten);
   if (antwort.ok) await unterseiteGespeichert($("dialog-ziele"), "Tagesziele gespeichert. Sie gelten ab heute.");
   else fehlerZeigen($("tz-formular"), antwort.inhalt);
+});
+
+// ----- Fläche "Makro-Verteilung": drei Räder nebeneinander, wie beim Wecker auf dem iPhone -----
+//
+// Gedreht werden die Räder von der App selbst. Das Einrasten, das der Browser dafür mitbringt, springt am
+// iPhone nur von einer Zahl zur nächsten und rollt nicht aus.
+
+const RAD_WERTE = Array.from({ length: 21 }, (_, stelle) => stelle * 5); // 0, 5, 10 ... 100
+const RAD_ZAHL = 36; // So viele Pixel weit dreht der Finger von einer Zahl zur nächsten.
+const RAD_AUSLAUF_MS = 260; // Losgelassen rollt ein Rad so weit, wie es im selben Tempo in dieser Zeit käme.
+const RAD_SCHWUNG_AB = 0.2; // Langsamer als so viele Pixel je Millisekunde rollt es nicht aus, sondern rastet nur ein.
+const RAD_RASTEN_MS = 200; // so lange dauert das Einrasten ohne Schwung
+
+const begrenzen = (wert, von, bis) => Math.min(bis, Math.max(von, wert));
+
+/** Macht aus dem Kasten eines Makros ein Rad. */
+function radBauen(feld) {
+  const kasten = $(`rd-rad-${feld}`);
+  const eingabe = $(`rd-${feld}`); // Hier steht immer die Zahl, die gerade in der Mitte ist.
+  let werte = [];
+  let zahlen = []; // zu jedem Wert das Element, das ihn zeigt
+  let lage = 0; // was in der Mitte steht: 0 ist der erste Wert, 1 der zweite, 0,5 genau dazwischen
+  let zug = null; // solange der Finger aufliegt
+  let bild = 0; // der nächste Schritt beim Ausrollen, sonst 0
+
+  const imRad = (stelle) => begrenzen(Math.round(stelle), 0, werte.length - 1);
+
+  /** Die Zahlen sitzen auf einer Walze: Nach oben und unten werden sie flacher, blasser und rücken zusammen. */
+  const zeichnen = () => {
+    const halb = kasten.clientHeight / 2;
+    zahlen.forEach((element, stelle) => {
+      const abstand = stelle - lage;
+      const winkel = (abstand * RAD_ZAHL) / halb;
+      element.hidden = Math.abs(winkel) > 1.45; // auf der Rückseite der Walze
+      if (element.hidden) return;
+      const vorn = Math.cos(winkel);
+      const gross = 1 + 0.14 * Math.max(0, 1 - Math.abs(abstand)); // in der Mitte etwas größer
+      element.style.transform = `translateY(${halb * Math.sin(winkel)}px) scale(${gross}, ${gross * vorn})`;
+      element.style.opacity = vorn ** 1.3;
+      element.classList.toggle("gewaehlt", stelle === imRad(lage));
+    });
+  };
+
+  const drehen = (neu) => {
+    lage = neu;
+    zeichnen();
+    const wert = String(werte[imRad(lage)]);
+    if (eingabe.value === wert) return;
+    eingabe.value = wert;
+    eingabe.dispatchEvent(new Event("input", { bubbles: true })); // damit Gramm und Summe mitziehen
+  };
+
+  const anhalten = () => {
+    cancelAnimationFrame(bild);
+    bild = 0;
+    zug = null;
+  };
+
+  /** Dreht weiter bis zu einer Zahl und hält genau dort. tempo: Zahlen je Millisekunde, als der Finger losließ. */
+  const rollen = (ziel, tempo) => {
+    const weg = ziel - lage;
+    // So geht es im Tempo des Fingers los und wird gleichmäßig langsamer.
+    const dauer = tempo ? begrenzen((3 * weg) / tempo, RAD_RASTEN_MS, 3 * RAD_AUSLAUF_MS) : RAD_RASTEN_MS;
+    const beginn = performance.now();
+    const weiter = (jetzt) => {
+      const rest = 1 - begrenzen((jetzt - beginn) / dauer, 0, 1);
+      bild = rest > 0 ? requestAnimationFrame(weiter) : 0;
+      drehen(ziel - weg * rest ** 3);
+    };
+    bild = requestAnimationFrame(weiter);
+  };
+
+  kasten.addEventListener("pointerdown", (ereignis) => {
+    if (zug || ereignis.button !== 0) return;
+    const rollte = bild !== 0;
+    anhalten();
+    zug = { finger: ereignis.pointerId, von: ereignis.clientY, lage, rollte, bewegt: false, spur: [] };
+    kasten.setPointerCapture(ereignis.pointerId);
+  });
+
+  kasten.addEventListener("pointermove", (ereignis) => {
+    if (!zug || ereignis.pointerId !== zug.finger) return;
+    const weg = ereignis.clientY - zug.von;
+    if (Math.abs(weg) > 6) zug.bewegt = true;
+    zug.spur = [...zug.spur.slice(-7), { zeit: ereignis.timeStamp, ort: ereignis.clientY }];
+    const soll = zug.lage - weg / RAD_ZAHL;
+    const amRand = begrenzen(soll, 0, werte.length - 1);
+    drehen(amRand + (soll - amRand) / 3); // über das Ende hinaus folgt das Rad nur noch zäh
+  });
+
+  const loslassen = (ereignis) => {
+    if (!zug || ereignis.pointerId !== zug.finger) return;
+    const { spur, bewegt, rollte } = zug;
+    zug = null;
+    if (!bewegt && !rollte && ereignis.type === "pointerup") {
+      // Nur angetippt: Die Zahl unter dem Finger kommt in die Mitte.
+      const { top, height } = kasten.getBoundingClientRect();
+      const winkel = Math.asin(begrenzen(((ereignis.clientY - top) * 2) / height - 1, -1, 1));
+      rollen(imRad(lage + (winkel * height) / 2 / RAD_ZAHL), 0);
+      return;
+    }
+    // Es zählt das Tempo der letzten Zehntelsekunde. Wer langsam dreht, landet bei der Zahl, die er sieht.
+    const zuletzt = spur.filter(({ zeit }) => ereignis.timeStamp - zeit < 100);
+    const [erstes, letztes] = [zuletzt[0], zuletzt[zuletzt.length - 1]];
+    const dauer = zuletzt.length > 1 ? letztes.zeit - erstes.zeit : 0;
+    const schwung = dauer > 0 && ereignis.type === "pointerup" ? (erstes.ort - letztes.ort) / dauer : 0; // Pixel je Millisekunde
+    const tempo = Math.abs(schwung) < RAD_SCHWUNG_AB ? 0 : schwung / RAD_ZAHL;
+    rollen(imRad(lage + tempo * RAD_AUSLAUF_MS), tempo);
+  };
+  kasten.addEventListener("pointerup", loslassen);
+  kasten.addEventListener("pointercancel", loslassen);
+
+  kasten.addEventListener("keydown", (ereignis) => {
+    const richtung = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[ereignis.key];
+    if (!richtung) return;
+    ereignis.preventDefault();
+    anhalten();
+    drehen(imRad(imRad(lage) + richtung));
+  });
+
+  /** Stellt das Rad auf einen Wert. Ist er kein Vielfaches von 5, kommt er zusätzlich ins Rad. */
+  const einstellen = (wert) => {
+    anhalten();
+    werte = [...new Set([...RAD_WERTE, wert])].sort((a, b) => a - b);
+    zahlen = werte.map((einer) => el("span", { text: String(einer) }));
+    kasten.replaceChildren(...zahlen);
+    drehen(werte.indexOf(wert));
+  };
+
+  /** Dreht zu einem Wert, den es im Rad schon gibt. */
+  const drehenZu = (wert) => {
+    if (werte.includes(wert)) drehen(werte.indexOf(wert));
+  };
+
+  return { einstellen, drehenZu, zeichnen, anhalten };
+}
+
+const raeder = Object.fromEntries(MAKRO_FELDER.map((feld) => [feld, radBauen(feld)]));
+
+/** Bei jeder neuen Zahl: die Gramm über den Rädern und darunter, ob alles verteilt ist. */
+function raederAnsehen() {
+  const kcal = kcalAus("tz-kcal");
+  let summe = 0;
+  for (const feld of MAKRO_FELDER) {
+    const prozent = prozentAus("rd", feld);
+    const gramm = kcal === null ? "– g" : `${grammAus(kcal, prozent, feld)} g`;
+    summe += prozent;
+    textSetzen($(`rd-gramm-${feld}`), gramm);
+    $(`rd-rad-${feld}`).setAttribute("aria-valuenow", prozent);
+    $(`rd-rad-${feld}`).setAttribute("aria-valuetext", `${prozent} %, ${gramm}`);
+  }
+  summeZeigen("rd", summe);
+}
+
+/** Wird ein Makro angetippt. Die Räder stehen auf den Werten, die gerade auf der Seite stehen. */
+function raederOeffnen() {
+  // Ist die Tastatur noch offen, geht sie jetzt zu. Die Fläche kommt gleich ganz unten hoch.
+  document.activeElement.blur();
+  sichtAnwenden(0, 0);
+  for (const feld of MAKRO_FELDER) $(`rd-${feld}`).value = prozentAus("tz", feld);
+  raederAnsehen();
+  fensterOeffnen($("dialog-raeder"));
+  for (const feld of MAKRO_FELDER) raeder[feld].einstellen(prozentAus("tz", feld));
+}
+
+beimAbsenden($("rd-formular"), () => {
+  for (const feld of MAKRO_FELDER) $(`tz-${feld}`).value = $(`rd-${feld}`).value;
+  $("dialog-raeder").close();
+  $("tz-formular").dispatchEvent(new Event("input", { bubbles: true })); // zählt wie getippt, gespeichert ist es noch nicht
 });
 
 // ----- Seite "Foto-Erkennung": der Schlüssel für Claude -----
@@ -2863,7 +3187,7 @@ function entwurfMerken() {
     felder[eines.id] = {};
     for (const eingabe of eines.querySelectorAll("input")) {
       if (eingabe.type === "file" || (eingabe.type === "radio" && !eingabe.checked)) continue;
-      felder[eines.id][eingabe.name || eingabe.id] = eingabe.value;
+      felder[eines.id][eingabe.name || eingabe.id] = wertVon(eingabe);
     }
   }
   merkzettel.schreiben("localStorage", ENTWURF, {
@@ -2934,6 +3258,10 @@ async function entwurfOeffnen(entwurf) {
     await unterseiteOeffnen("ziele");
     fuellen("dialog-ziele", ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER]);
     zieleAnsehen();
+    if (felder["dialog-raeder"]) {
+      raederOeffnen();
+      for (const feld of MAKRO_FELDER) raeder[feld].drehenZu(Number(felder["dialog-raeder"][feld]));
+    }
   }
   if (felder["dialog-hinzufuegen"]) {
     hinzufuegenOeffnen({ id: Number(felder["dialog-hinzufuegen"].mahlzeit) });
@@ -3099,6 +3427,13 @@ for (const punkt of document.querySelectorAll(".es-punkt")) {
 }
 AM_HANDY.addEventListener("change", sicher(unterseiteUmstellen));
 $("tz-formular").addEventListener("input", zieleAnsehen);
+for (const zeile of document.querySelectorAll(".rad-zeile")) zeile.addEventListener("click", raederOeffnen);
+$("rd-formular").addEventListener("input", raederAnsehen);
+$("dialog-raeder").addEventListener("close", () => Object.values(raeder).forEach((rad) => rad.anhalten()));
+// Beim Drehen des Geräts werden die Räder flacher oder höher.
+window.addEventListener("resize", () => {
+  if ($("dialog-raeder").open) Object.values(raeder).forEach((rad) => rad.zeichnen());
+});
 $("st-formular").addEventListener("input", startwerteAnsehen);
 $("sl-schluessel").addEventListener("input", schluesselAnsehen);
 $("dialog-schluessel").addEventListener("close", () => $("sl-formular").reset()); // Der Schlüssel bleibt nirgends stehen.
@@ -3130,6 +3465,18 @@ $("plus").addEventListener("click", () => {
 // Die eigenen Mahlzeiten bearbeiten
 $("mahlzeiten-bearbeiten").addEventListener("click", sicher(mahlzeitenOeffnen));
 $("mz-neu").addEventListener("click", () => nameOeffnen(null));
+$("nm-entfernen").addEventListener("click", sicher(() => mahlzeitEntfernen(nmMahlzeit)));
+$("mz-liste").addEventListener("pointerdown", mahlzeitZiehen);
+// Am Griff und an den Rädern scrollt nichts mit, und langes Halten markiert keinen Text.
+for (const bereich of [$("mz-liste"), $("rd-raeder")]) {
+  bereich.addEventListener(
+    "touchstart",
+    (ereignis) => {
+      if (ereignis.target.closest(".mz-griff, .rad")) ereignis.preventDefault();
+    },
+    { passive: false }
+  );
+}
 for (const punkt of $("ef-formular").elements.eintraege) {
   punkt.addEventListener("change", efAuswahlZeigen);
 }
@@ -3294,7 +3641,10 @@ for (const art of ["input", "change"]) {
   });
 }
 for (const fenster of document.querySelectorAll("dialog")) {
-  fenster.addEventListener("close", entwurfMerken);
+  fenster.addEventListener("close", () => {
+    if (zahl && fenster.contains(zahl.feld)) zahlAbschliessen();
+    entwurfMerken();
+  });
 }
 
 // Bildschirmtastatur

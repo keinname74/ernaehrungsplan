@@ -356,18 +356,20 @@ export function mahlzeitUmbenennen(nummer, name) {
   });
 }
 
-/** Rückt eine Mahlzeit um einen Platz: -1 nach oben, +1 nach unten. Am Rand passiert nichts. */
-export function mahlzeitVerruecken(nummer, schritt) {
+/**
+ * Bringt die Mahlzeiten in eine neue Reihenfolge. `nummern` nennt alle, die es gibt, von oben nach unten.
+ * Stimmt das nicht mehr mit dem Speicher überein, bleibt alles, wie es war.
+ */
+export function mahlzeitenOrdnen(nummern) {
   return schreiben(["mahlzeiten"], async ({ mahlzeiten }) => {
     const reihe = (await alleMahlzeiten(mahlzeiten)).filter(gibtEs);
-    const jetzt = reihe.indexOf(mahlzeitAus(reihe, nummer));
-    const neu = jetzt + (schritt > 0 ? 1 : -1);
-    if (neu < 0 || neu >= reihe.length) return;
+    const neue = nummern.map((nummer) => mahlzeitAus(reihe, nummer));
+    if (new Set(neue).size !== reihe.length || neue.length !== reihe.length) {
+      throw new NichtGefunden("Die Mahlzeiten haben sich inzwischen geändert. Bitte versuch es noch einmal.");
+    }
     // Die vorhandenen Plätze werden neu verteilt. Entfernte Mahlzeiten behalten ihren.
-    const plaetze = reihe.map((eine) => eine.platz);
-    [reihe[jetzt], reihe[neu]] = [reihe[neu], reihe[jetzt]];
-    for (const [stelle, eine] of reihe.entries()) {
-      await antwortAuf(mahlzeiten.put({ ...eine, platz: plaetze[stelle] }));
+    for (const [stelle, mahlzeit] of neue.entries()) {
+      await antwortAuf(mahlzeiten.put({ ...mahlzeit, platz: reihe[stelle].platz }));
     }
   });
 }
