@@ -3681,6 +3681,7 @@ function sichtAnwenden(oben, unten) {
   // Weniger ist keine Tastatur, sondern zum Beispiel eine Leiste des Browsers. Es zählt beides zusammen:
   // Für ein Feld weit unten schiebt das iPhone alles nach oben. Dann fehlt oben etwas und unten nicht.
   const offen = oben + unten > 120;
+  if (!offen && !warOffen) return; // Alles bleibt, wie es ist. Beim Scrollen kommt das ständig vor.
   wurzel.classList.toggle("tastatur", offen);
   wurzel.style.setProperty("--sicht-oben", offen ? `${Math.round(oben)}px` : "0px");
   wurzel.style.setProperty("--sicht-unten", offen ? `${Math.round(unten)}px` : "0px");
@@ -3695,14 +3696,16 @@ function sichtMessen() {
     sichtAnwenden(0, 0); // mit zwei Fingern vergrößert: Dann bleibt alles, wo es ist.
     return;
   }
-  const ganz = document.documentElement.clientHeight;
-  const oben = Math.max(0, sicht.offsetTop);
-  const unten = Math.max(0, ganz - sicht.offsetTop - sicht.height);
-  if (oben + unten > 120) {
+  // Eine Tastatur macht den sichtbaren Teil niedriger. Zieht man die Seite über ihren Rand hinaus, wird er nur
+  // verschoben und gleitet danach zurück: Dabei darf sich nichts ändern, sonst ruckelt es.
+  const verdeckt = Math.max(0, document.documentElement.clientHeight - sicht.height);
+  const oben = Math.min(verdeckt, Math.max(0, sicht.offsetTop));
+  const unten = verdeckt - oben;
+  if (verdeckt > 120) {
     clearTimeout(tastaturUhr);
     tastaturUhr = null;
     const feld = document.activeElement;
-    if (feld && feld.inputMode === "decimal") merkzettel.schreiben("localStorage", TASTATUR, Math.round(oben + unten));
+    if (feld && feld.inputMode === "decimal") merkzettel.schreiben("localStorage", TASTATUR, Math.round(verdeckt));
   } else if (tastaturUhr) {
     return; // Sie ist noch unterwegs.
   }
