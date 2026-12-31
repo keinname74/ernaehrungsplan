@@ -26,6 +26,7 @@
   --akzent: #0a8548;
   --akzent-tinte: #ffffff;
   --akzent-spur: #d3eadd;
+  --akzent-hauch: rgba(10, 133, 72, 0.07);
   --kohlenhydrate: #f2a600;
   --kohlenhydrate-spur: #f8e7bd;
   --eiweiss: #257de0;
@@ -75,6 +76,7 @@
     --akzent: #27c877;
     --akzent-tinte: #06240f;
     --akzent-spur: #153826;
+    --akzent-hauch: rgba(39, 200, 119, 0.1);
     --kohlenhydrate: #d28e05;
     --kohlenhydrate-spur: #3a2c0c;
     --eiweiss: #338ced;
@@ -1116,12 +1118,6 @@ legend {
   font-weight: 700;
 }
 
-.feld-titel {
-  margin-top: 20px;
-  font-size: 15px;
-  font-weight: 800;
-}
-
 input[type="text"],
 input[type="search"],
 input[type="date"] {
@@ -1180,6 +1176,164 @@ input[aria-invalid="true"] {
 
 .feldraster.zwei,
 .feldraster.drei { grid-template-columns: 1fr; }
+
+/* Angaben als schlichte Liste: links der Name, rechts das Feld, dazwischen nur dünne Linien.
+   So sind "Neues Lebensmittel" und "Willkommen" aufgebaut. */
+.angaben {
+  --innen: 0px; /* so weit reicht eine Markierung über den Text hinaus */
+  margin-top: 12px;
+}
+
+.angaben-titel {
+  margin-top: 18px;
+  color: var(--tinte-2);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.angaben-titel + .angaben,
+.warnungen + .angaben { margin-top: 6px; }
+
+.angaben .feld {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 0 12px;
+  min-height: 46px;
+  margin: 0;
+}
+
+.angaben .feld + .feld { border-top: 1px solid var(--linie); }
+
+.feld-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 0;
+}
+
+.angaben label,
+.angaben .feld-titel {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Die ganze Zeile gehört zum Feld: Antippen irgendwo darauf macht es aktiv. */
+.feld-text label::after,
+.feld-name label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.angaben input[type="text"] {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  width: 112px;
+  min-height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: right;
+  caret-color: var(--akzent);
+}
+
+.angaben input:focus-visible { outline: none; }
+
+.angaben .mit-einheit { flex: 0 0 auto; }
+.angaben .mit-einheit input[type="text"] { width: 88px; }
+
+.angaben .fehler,
+.angaben .foto-hinweis,
+.angaben .hinweis {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Hinter der Zeile: grün, solange das Feld aktiv ist, gelb nach einem Foto, wenn etwas nachzusehen ist. */
+.angaben .feld::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 calc(-1 * var(--innen));
+  pointer-events: none;
+}
+
+.angaben .feld:has(input.markiert)::before { background: var(--warn-grund); }
+
+.angaben .feld:has(input[type="text"]:focus)::before {
+  background: var(--akzent-hauch);
+  box-shadow: inset 0 -2px var(--akzent);
+}
+
+.angaben input[aria-invalid="true"] { border: 0; }
+.angaben input[aria-invalid="true"]::placeholder { color: var(--fehler); }
+
+/* Der Name füllt die ganze Zeile, denn er ist Text und keine Zahl. */
+.feld-name,
+.angaben .feld-basis { flex-wrap: wrap; }
+
+.angaben .feld-name input[type="text"] {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  text-align: left;
+}
+
+.feld-name > .fehler,
+.feld-basis > .fehler,
+.feld-basis > .foto-hinweis {
+  flex-basis: 100%;
+  margin: -4px 0 9px;
+}
+
+/* 100 g, 100 ml oder Stück: drei Felder nebeneinander, das gewählte ist ausgefüllt. */
+.wahlleiste {
+  flex: 1 1 200px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  max-width: 260px;
+  margin: 7px 0 7px auto;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--grund);
+}
+
+.wahlleiste label { position: relative; }
+
+.wahlleiste input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.wahlleiste span {
+  display: grid;
+  place-items: center;
+  min-height: 34px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wahlleiste input:checked + span {
+  background: var(--tinte);
+  color: var(--flaeche);
+}
+
+.wahlleiste input:focus-visible + span {
+  outline: 3px solid var(--akzent);
+  outline-offset: 2px;
+}
+
+.angaben-fuss { margin-top: 10px; }
 
 /* Auswahl als Reihe von Knöpfen. Der gewählte ist ausgefüllt und trägt einen Haken. */
 .auswahl { margin-top: 16px; }
@@ -1285,12 +1439,23 @@ dialog legend,
 
 .dialog-knoepfe .knopf { flex: 1; }
 
-form > .fehler { margin-top: 12px; }
+form > .fehler,
+dialog [data-fehler="allgemein"] { margin-top: 12px; }
 
-/* Lebensmittel hinzufügen: erst suchen, dann die Menge */
+/* Am Rechner steht oben nur der Titel, und die Knöpfe stehen unten. Am Handy ist es umgekehrt
+   (siehe weiter unten bei "Handy und Tablet"). */
+.kopf-weg,
+.kopf-ja,
+.nur-handy { display: none; }
+
+/* Beim Öffnen steht der Lesepunkt auf dem Titel. So geht am Handy keine Tastatur auf. */
+dialog h2:focus { outline: none; }
+
+/* Lebensmittel hinzufügen: erst suchen, dann die Menge. Am Rechner ist die Liste so hoch, dass das
+   Fenster selbst nie scrollt. */
 .trefferliste {
   display: grid;
-  max-height: min(42vh, 320px);
+  max-height: max(160px, calc(100vh - 440px));
   margin-top: 10px;
   overflow: auto;
 }
@@ -1425,14 +1590,16 @@ form > .fehler { margin-top: 12px; }
   margin-top: 12px;
 }
 
-/* ---------- Nährwerte von einem Foto ablesen (Fenster "Neues Lebensmittel") ---------- */
+/* ---------- Nährwerte von einem Foto ablesen ("Neues Lebensmittel") ---------- */
 .foto { margin-top: 14px; }
 
-/* Die beiden Knöpfe stehen untereinander: So passt der lange Text auch am Handy in eine Zeile. */
 .foto-knoepfe {
   display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+
+.foto-knoepfe .knopf { padding: 9px 8px; }
 
 .foto-knoepfe svg { flex: 0 0 auto; }
 
@@ -1490,14 +1657,20 @@ form > .fehler { margin-top: 12px; }
   .foto-stand.laeuft::before { animation: none; }
 }
 
-/* Das Foto: Am Handy bleibt es oben stehen, während darunter die Werte durchlaufen. */
+/* Das Foto: am Rechner groß neben den Werten, am Handy klein über ihnen (siehe weiter unten). */
 .foto-bild {
-  position: sticky;
-  z-index: 1;
-  top: 0;
-  margin: 0;
-  padding: 12px 0 8px;
-  background: var(--flaeche);
+  position: relative;
+  display: block;
+  width: 100%;
+  margin-top: 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.foto-bild:disabled {
+  cursor: default;
+  opacity: 1;
 }
 
 /* Das Foto behält seine Form und wird nie breiter oder höher als sein Platz. */
@@ -1506,16 +1679,12 @@ form > .fehler { margin-top: 12px; }
   width: auto;
   max-width: 100%;
   height: auto;
-  max-height: 34vh;
+  max-height: calc(100vh - 370px);
   margin: 0 auto;
   border-radius: 16px;
 }
 
-/* Ein Feld, das nach dem Foto angesehen werden soll: leer geblieben oder nur ungefähr bekannt */
-input.markiert {
-  border-color: var(--warn-tinte);
-  background: var(--warn-grund);
-}
+.foto-lupe { display: none; }
 
 .foto-hinweis {
   color: var(--warn-tinte);
@@ -1540,8 +1709,19 @@ input.markiert {
   font-weight: 600;
 }
 
-/* Tippt man in ein Feld, rückt es unter das stehende Foto und nicht dahinter. */
-dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
+/* Unsichtbar. Es hält am iPhone nur die Tastatur offen (siehe tastaturHalten in app.js). */
+.tastatur-halter[type="text"] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
 
 /* Hier steht, was zuletzt geändert wurde. Die Zeile ist immer da, damit nichts springt. */
 .mz-stand {
@@ -1711,7 +1891,18 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
 
   body[data-seite="lebensmittel"] .meldung { bottom: calc(var(--leiste) + var(--rand-unten) + 86px); }
 
-  /* Fenster: Sie stehen immer in dem Teil des Bildschirms, den die Tastatur frei lässt. */
+  /* ----- Felder: keine dicken Rahmen. Das aktive erkennt man an der feinen grünen Linie. ----- */
+  input[type="text"]:focus,
+  input[type="search"]:focus,
+  input[type="date"]:focus {
+    border-color: var(--akzent);
+    outline: none;
+    caret-color: var(--akzent);
+  }
+
+  input[aria-invalid="true"] { border-width: 1.5px; }
+
+  /* ----- Rückfragen: ein kleines Fenster. Es steht immer in dem Teil, den die Tastatur frei lässt. ----- */
   dialog {
     --fenster-oben: calc(var(--sicht-oben) + max(12px, var(--rand-oben) + 6px));
     --fenster-unten: calc(var(--sicht-unten) + max(12px, var(--rand-unten)));
@@ -1719,12 +1910,10 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
     bottom: var(--fenster-unten);
     max-height: calc(100% - var(--fenster-oben) - var(--fenster-unten));
     overscroll-behavior: contain;
-    scroll-padding: 40px 0 92px;
   }
 
   dialog form { padding-bottom: 0; }
 
-  /* Die Knöpfe zum Speichern und Abbrechen bleiben unten im Fenster stehen, auch bei langem Inhalt. */
   .dialog-knoepfe {
     position: sticky;
     z-index: 2;
@@ -1735,15 +1924,330 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
     box-shadow: 0 -10px 12px -6px var(--flaeche);
   }
 
-  /* Solange die Tastatur offen ist: Das Foto macht Platz für das Feld, in das gerade getippt wird. */
+  .seite .dialog-knoepfe,
+  .flaeche .dialog-knoepfe { display: none; }
+
+  .nur-handy { display: block; }
+
+  /* ----- Die obere Leiste: links zurück, in der Mitte der Titel, rechts "Speichern" ----- */
+  .fensterkopf {
+    display: grid;
+    grid-template-columns: minmax(44px, 1fr) auto minmax(auto, 1fr);
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    padding: 4px max(12px, var(--rand-rechts)) 4px max(12px, var(--rand-links));
+    touch-action: none; /* hier gibt es nichts zu schieben */
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .fensterkopf h2 {
+    min-width: 0;
+    margin: 0;
+    font-size: 17px;
+    line-height: 44px;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  .kopf-weg {
+    display: grid;
+    justify-self: start;
+  }
+
+  .kopf-ja {
+    display: block;
+    grid-column: 3;
+    justify-self: end;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--akzent);
+    font-size: 16px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  /* ----- Ganze Seite: Formulare und Listen. Sie füllt alles, was die Tastatur frei lässt. ----- */
+  dialog.seite {
+    --knopf-grund: var(--flaeche);
+    inset: var(--sicht-oben) 0 var(--sicht-unten);
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border-radius: 0;
+    background: var(--grund);
+    box-shadow: none;
+    overflow: hidden;
+  }
+
+  dialog.seite::backdrop { background: var(--grund); }
+
+  dialog.seite[open],
+  .seite > form {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .seite > form {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .seite > form > .fensterkopf,
+  .seite > .fensterkopf {
+    padding-top: calc(var(--rand-oben) + 4px);
+    border-bottom: 1px solid var(--linie);
+  }
+
+  .seite .fensterinhalt {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 max(16px, var(--rand-rechts)) 0 max(16px, var(--rand-links));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .innen {
+    display: flex;
+    flex-direction: column;
+    max-width: 560px;
+    min-height: 100%;
+    margin: 0 auto;
+    padding: 12px 0 calc(var(--rand-unten) + 12px);
+  }
+
+  .innen > * { flex: 0 0 auto; }
+  .innen > :first-child { margin-top: 0; }
+
+  /* Auf dem grauen Grund stehen die Angaben in weichen Kacheln wie überall in der App. */
+  .seite .angaben {
+    --innen: 16px;
+    padding: 0 16px;
+    border-radius: 20px;
+    background: var(--flaeche);
+    overflow: hidden;
+  }
+
+  .seite .angaben .feld,
+  .seite .angaben input[type="text"] { min-height: 50px; }
+
+  .angaben-titel,
+  .angaben-fuss,
+  .innen > .hinweis,
+  .innen > .einstellung-summe,
+  .innen > .mit-backup { padding: 0 4px; }
+
+  /* Lebensmittel auswählen: Die Suche bleibt oben stehen, "Neues Lebensmittel" unten beim Daumen. */
+  #hz-mahlzeit { margin-top: 0; }
+  #hz-tag:not([hidden]) + #hz-mahlzeit { margin-top: 14px; }
+
+  #hz-schritt-suche {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+
+  .hz-suchfeld {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    margin: 6px 0 0;
+    padding: 10px 0;
+    background: var(--grund);
+  }
+
+  .trefferliste {
+    max-height: none;
+    margin-top: 0;
+    padding: 2px 16px;
+    border-radius: 20px;
+    background: var(--flaeche);
+    overflow: visible;
+  }
+
+  .trefferliste:empty { display: none; }
+
+  .treffer { padding: 13px 0; }
+
+  .hz-unten {
+    position: sticky;
+    bottom: 0;
+    margin: auto 0 calc(-1 * (var(--rand-unten) + 12px));
+    padding: 12px 0 calc(var(--rand-unten) + 12px);
+    background: linear-gradient(transparent, var(--grund) 12px);
+  }
+
+  .knopf.hz-neu { margin-top: 0; }
+
+  .mz-liste {
+    --knopf-grund: var(--grund);
+    margin: 14px 0 0;
+    padding: 8px 6px;
+    border-radius: 20px;
+    background: var(--flaeche);
+  }
+
+  /* Das Foto: klein neben dem Text. Antippen zeigt es in groß. */
+  .foto { margin-top: 0; }
+
+  .foto-zeile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .foto-bild {
+    flex: 0 0 auto;
+    width: 68px;
+    height: 68px;
+  }
+
+  .foto-bild img {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    border-radius: 14px;
+    object-fit: cover;
+  }
+
+  .foto-lupe {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    display: block;
+    padding: 3px;
+    border-radius: 7px;
+    background: var(--flaeche);
+    color: var(--tinte);
+  }
+
+  .foto-stand {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--flaeche);
+    font-size: 13.5px;
+    line-height: 1.35;
+  }
+
+  .foto-gross {
+    display: grid;
+    place-items: center;
+    padding-top: 12px;
+    padding-bottom: calc(var(--rand-unten) + 12px);
+  }
+
+  .foto-gross img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 16px;
+  }
+
+  /* ----- Fläche von unten: kurze Eingaben. Sie sitzt direkt über der Tastatur. ----- */
+  dialog.flaeche {
+    inset: auto 0 var(--sicht-unten);
+    width: 100%;
+    max-width: none;
+    height: auto;
+    max-height: calc(100% - var(--sicht-oben) - var(--sicht-unten) - var(--rand-oben) - 8px);
+    margin: 0;
+    border-radius: 24px 24px 0 0;
+    overflow: visible;
+    transition: bottom 180ms ease-out;
+    animation: von-unten 260ms linear;
+  }
+
+  dialog.flaeche::backdrop {
+    touch-action: none;
+    animation: einblenden 200ms ease-out;
+  }
+
+  /* Die Fläche reicht unten weiter, damit hinter den runden Ecken der Tastatur nichts durchscheint. */
+  dialog.flaeche::after {
+    content: "";
+    position: absolute;
+    top: calc(100% - 1px);
+    left: 0;
+    right: 0;
+    height: 70vh;
+    background: var(--flaeche);
+    pointer-events: none;
+  }
+
+  dialog.flaeche[open],
+  .flaeche > form {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .flaeche > form {
+    min-height: 0;
+    padding: 0;
+  }
+
+  .flaeche .fensterkopf,
+  .hz-flaeche .fensterkopf { padding-top: 10px; }
+
+  .flaeche .fensterinhalt,
+  .hz-angaben {
+    width: 100%;
+    max-width: 560px;
+    min-height: 0;
+    margin: 0 auto;
+    padding: 6px 20px calc(var(--rand-unten) + 20px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .flaeche .feld,
+  .hz-angaben .feld { margin-top: 10px; }
+
+  /* Die Menge für ein neues Lebensmittel: dieselbe Fläche, sie liegt über der Liste. */
+  #hz-schritt-menge:not([hidden]) {
+    position: absolute;
+    z-index: 3;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background: var(--schleier);
+    animation: einblenden 200ms ease-out;
+  }
+
+  .hz-flaeche {
+    --knopf-grund: var(--grund);
+    border-radius: 24px 24px 0 0;
+    background: var(--flaeche);
+    touch-action: none;
+    animation: von-unten 260ms linear;
+  }
+
+  dialog.seite:has(#hz-schritt-menge:not([hidden]))::backdrop { background: var(--flaeche); }
+
+  .gewaehlt {
+    margin-top: 0;
+    padding: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  #hz-anderes { display: none; }
+
+  /* ----- Solange die Tastatur offen ist ----- */
   .tastatur { --rand-unten: 0px; }
 
   /* Auch ein Feld ganz unten auf der Seite lässt sich so über die Tastatur schieben. */
   .tastatur .app { padding-bottom: calc(var(--sicht-unten) + 40px); }
-
-  .tastatur .foto-bild { position: static; }
-
-  .tastatur dialog.mit-foto { scroll-padding-top: 40px; }
 
   .tastatur .formular-knoepfe {
     position: sticky;
@@ -1752,6 +2256,57 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
     padding: 10px 0;
     background: var(--flaeche);
     box-shadow: 0 -10px 12px -6px var(--flaeche);
+  }
+}
+
+/* Mit dem Finger: Der eine Pixel mehr sorgt dafür, dass ein Wischen auf einer ganzen Seite immer dort
+   ankommt und nie die Seite dahinter bewegt. */
+@media (max-width: 899px) and (pointer: coarse) {
+  .innen { min-height: calc(100% + 1px); }
+}
+
+/* Quer gehalten bleibt über der Tastatur nur ein schmaler Streifen. Die Flächen rücken dafür zusammen. */
+@media (max-width: 899px) and (max-height: 480px) {
+  .flaeche .fensterkopf,
+  .hz-flaeche .fensterkopf { padding-top: 2px; }
+
+  .flaeche .fensterinhalt,
+  .hz-angaben {
+    padding-top: 0;
+    padding-bottom: calc(var(--rand-unten) + 10px);
+  }
+
+  .flaeche .feld,
+  .hz-angaben .feld { margin-top: 2px; }
+}
+/* Im allerersten Augenblick steht die Fläche, noch unsichtbar, schon an ihrem Platz. Das iPhone misst
+   nämlich genau dann, ob die Tastatur das Feld verdecken wird, und schöbe sonst alles nach oben. */
+@keyframes von-unten {
+  0% {
+    opacity: 0.01;
+    transform: none;
+  }
+
+  1% {
+    opacity: 1;
+    transform: translateY(100%);
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  100% { transform: none; }
+}
+
+@keyframes einblenden {
+  from { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.flaeche,
+  dialog.flaeche::backdrop,
+  #hz-schritt-menge:not([hidden]),
+  .hz-flaeche {
+    transition: none;
+    animation: none;
   }
 }
 
@@ -1802,12 +2357,9 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
   .paar { flex: 0 0 auto; }
 }
 
-/* Breiter Bildschirm: Das Foto steht links neben den Werten, und das Fenster wird dafür breiter. */
-@media (min-width: 760px) {
-  dialog.mit-foto {
-    width: min(100% - 24px, 920px);
-    scroll-padding-top: 0;
-  }
+/* Am Rechner steht das Foto links neben den Werten, und das Fenster wird dafür breiter. */
+@media (min-width: 900px) {
+  dialog.mit-foto { width: min(100% - 24px, 920px); }
 
   dialog.mit-foto .foto-und-werte {
     display: grid;
@@ -1815,10 +2367,38 @@ dialog.mit-foto { scroll-padding-top: calc(34vh + 32px); }
     align-items: start;
     gap: 24px;
   }
+}
 
-  .foto-bild { padding: 14px 0 0; }
+/* Ein niedriger Bildschirm am Rechner, zum Beispiel ein kleiner Laptop: Das längste Fenster rückt etwas
+   zusammen, damit es ganz zu sehen ist. */
+@media (min-width: 900px) and (max-height: 760px) {
+  #lm-formular { padding: 16px 20px 14px; }
 
-  .foto-bild img { max-height: min(70vh, 640px); }
+  #lm-formular .dialog-knoepfe { margin-top: 12px; }
+
+  .foto { margin-top: 8px; }
+
+  .angaben { margin-top: 8px; }
+
+  .angaben-titel { margin-top: 10px; }
+
+  .angaben .feld,
+  .angaben input[type="text"] { min-height: 36px; }
+
+  .wahlleiste {
+    margin-top: 3px;
+    margin-bottom: 3px;
+  }
+
+  .wahlleiste span { min-height: 28px; }
+
+  .angaben-fuss {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .foto-bild img { max-height: calc(100vh - 330px); }
 }
 
 @media (min-width: 560px) {

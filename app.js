@@ -19,6 +19,8 @@ const AM_IPHONE =
 const ALS_APP = navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches;
 // Wird dieses Gerät mit dem Finger bedient, also kein Rechner mit Maus?
 const MIT_FINGER = navigator.standalone === true || window.matchMedia("(pointer: coarse)").matches;
+// Am Handy sind die Fenster ganze Seiten oder Flächen von unten. Dieselbe Breite steht in stil.css.
+const AM_HANDY = window.matchMedia("(max-width: 899px)");
 
 /** Merkt sich etwas auf diesem Gerät. Erlaubt der Browser das nicht, geht es ohne. */
 const merkzettel = {
@@ -105,17 +107,15 @@ function zeichen(name, groesse = 20, staerke = 2.4) {
 // Die Nährwerte in der Reihenfolge des Formulars.
 const SPALTEN = [
   { feld: "kcal", titel: "kcal", einheit: "" },
-  { feld: "eiweiss", titel: "Eiweiß", einheit: "g" },
   { feld: "kohlenhydrate", titel: "Kohlenhydrate", einheit: "g" },
   { feld: "zucker", titel: "Zucker", einheit: "g" },
+  { feld: "eiweiss", titel: "Eiweiß", einheit: "g" },
   { feld: "fett", titel: "Fett", einheit: "g" },
   { feld: "ballaststoffe", titel: "Ballaststoffe", einheit: "g" },
 ];
 
-// Die Nährwerte außer kcal, in der Reihenfolge der Anzeige: wie bei den Makros oben.
-const WERTE = ["kohlenhydrate", "zucker", "eiweiss", "fett", "ballaststoffe"].map((feld) =>
-  SPALTEN.find((spalte) => spalte.feld === feld)
-);
+// Die Nährwerte außer kcal, so wie sie überall angezeigt werden.
+const WERTE = SPALTEN.slice(1);
 
 // ---------------------------------------------------------------------------
 // Meldungen und Fehler
@@ -144,12 +144,21 @@ function oberstesFenster() {
   return offene.length ? offene[offene.length - 1] : null;
 }
 
+/**
+ * Die Zeile für Fehler, die zu keinem Feld gehören. "Lebensmittel hinzufügen" hat zwei davon:
+ * eine bei der Suche und eine bei der Menge. Es gilt die, die gerade zu sehen ist.
+ */
+function allgemeineZeile(bereich) {
+  const zeilen = [...bereich.querySelectorAll('[data-fehler="allgemein"]')];
+  return zeilen.find((zeile) => !zeile.parentElement.closest("[hidden], [inert]")) || zeilen[0];
+}
+
 /** Unerwarteter Fehler: im offenen Fenster zeigen, sonst als Meldung unten. */
 function fehlerMelden(fehler) {
   console.error(fehler);
   const text = "Da ist etwas schiefgegangen. Bitte schließ die App und öffne sie noch einmal.";
   const fenster = oberstesFenster();
-  const zeile = fenster && fenster.querySelector('[data-fehler="allgemein"]');
+  const zeile = fenster && allgemeineZeile(fenster);
   if (zeile) {
     zeile.textContent = text;
     zeile.hidden = false;
@@ -197,7 +206,7 @@ function fehlerZeigen(formular, inhalt) {
     if (eingabe) eingabe.setAttribute("aria-invalid", "true");
   }
   if (allgemein) {
-    const zeile = formular.querySelector('[data-fehler="allgemein"]');
+    const zeile = allgemeineZeile(formular);
     zeile.textContent = allgemein;
     zeile.hidden = false;
     zeile.scrollIntoView({ block: "nearest" });
@@ -224,16 +233,75 @@ function beimAbsenden(formular, aufgabe) {
 }
 
 /** Stellt eine Sicherheitsfrage. Ergebnis: true bei Zustimmung. */
-function fragen(titel, text, jaText) {
+function fragen(titel, text, jaText, neinText = "Abbrechen") {
   return new Promise((fertig) => {
     const fenster = $("dialog-frage");
     $("fr-titel").textContent = titel;
     $("fr-text").textContent = text;
     $("fr-ja").textContent = jaText;
+    $("fr-nein").textContent = neinText;
     fenster.returnValue = "";
     fenster.addEventListener("close", () => fertig(fenster.returnValue === "ja"), { once: true });
     fenster.showModal();
   });
+}
+
+// ---------------------------------------------------------------------------
+// Fenster: öffnen und zurückgehen
+// ---------------------------------------------------------------------------
+//
+// Am Rechner sind alle Fenster kleine Fenster. Am Handy gibt es drei Arten (in index.html steht, welches
+// Fenster welche hat): eine ganze Seite, eine Fläche von unten und das kleine Fenster für Rückfragen.
+
+const beimOeffnen = new WeakMap(); // was in jedem Fenster stand, als es aufging
+
+/** Alles, was in einem Fenster eingegeben oder gewählt ist, als Text. Suche und Dateien zählen nicht. */
+function eingabenIn(fenster) {
+  const felder = fenster.querySelectorAll('input:not([type="search"]):not([type="file"]):not(.tastatur-halter)');
+  return JSON.stringify([...felder].map((feld) => (feld.type === "radio" ? feld.checked : feld.value.trim())));
+}
+
+/**
+ * Öffnet ein Fenster und merkt sich, was darin steht. `feld`: Hier steht am Rechner gleich der Cursor.
+ * Mit dem Finger geschieht das nicht, denn die Tastatur soll erst aufgehen, wenn ein Feld angetippt wird.
+ */
+function fensterOeffnen(fenster, feld = null) {
+  fenster.showModal();
+  const inhalt = fenster.querySelector(".fensterinhalt");
+  if (inhalt) inhalt.scrollTop = 0;
+  beimOeffnen.set(fenster, eingabenIn(fenster));
+  if (feld && !MIT_FINGER) insFeld(feld);
+}
+
+/** Setzt den Cursor in ein Feld. Was darin steht, ist ausgewählt und lässt sich gleich überschreiben. */
+function insFeld(feld) {
+  feld.focus();
+  if (feld.type === "text") feld.select();
+}
+
+/**
+ * Der Weg zurück: der Pfeil oder das × links oben, die Esc-Taste und am iPhone das Wischen vom linken
+ * Rand. Ist am Handy etwas eingegeben, aber noch nicht gespeichert, fragt die App vorher nach.
+ */
+async function zurueck(fenster) {
+  // Bei "Lebensmittel hinzufügen" liegt die Menge am Handy als Fläche über der Liste. Sie geht zuerst zu.
+  const auswahl = fenster === $("dialog-hinzufuegen");
+  const nurMenge = auswahl && AM_HANDY.matches && Boolean(hzLebensmittel);
+  const offen = auswahl
+    ? nurMenge && $("hz-menge").value.trim() !== ""
+    : eingabenIn(fenster) !== beimOeffnen.get(fenster);
+  if (AM_HANDY.matches && offen) {
+    const weg = await fragen(
+      "Eingaben verwerfen?",
+      "Was du eingegeben hast, ist noch nicht gespeichert.",
+      "Verwerfen",
+      "Weiter bearbeiten"
+    );
+    if (!weg) return;
+  }
+  if (nurMenge) hzSchritt(null);
+  else if (fenster === $("dialog-start")) await einrichtenSpaeter();
+  else fenster.close();
 }
 
 // ---------------------------------------------------------------------------
@@ -698,8 +766,7 @@ function zielOeffnen() {
   $("zl-text").textContent = `Das Ziel gilt ab heute${tag}. Frühere Tage bleiben, wie sie sind.`;
   fehlerLeeren($("zl-formular"));
   $("zl-kcal").value = ziel.aktuelles_ziel || "";
-  $("dialog-ziel").showModal();
-  $("zl-kcal").select();
+  fensterOeffnen($("dialog-ziel"), $("zl-kcal"));
 }
 
 beimAbsenden($("zl-formular"), async () => {
@@ -941,27 +1008,42 @@ function hinzufuegenOeffnen(mahlzeit) {
   $("hz-suche").value = "";
   $("hz-treffer").replaceChildren();
   fehlerLeeren(formular);
-  $("dialog-hinzufuegen").showModal();
+  fensterOeffnen($("dialog-hinzufuegen"));
   hzSchritt(null);
   sicher(hzSuchen)();
 }
+
+/**
+ * Zeigt den Teil, der dran ist. Am Handy bleibt die Liste stehen, und die Menge liegt als Fläche darüber.
+ * Am Rechner steht die Menge an der Stelle der Suche.
+ */
+function hzTeileZeigen() {
+  const gewaehlt = Boolean(hzLebensmittel);
+  const darueber = gewaehlt && AM_HANDY.matches;
+  $("hz-schritt-suche").hidden = gewaehlt && !darueber;
+  $("hz-schritt-menge").hidden = !gewaehlt;
+  $("hz-speichern").hidden = !gewaehlt;
+  $("hz-kopf").inert = darueber;
+  $("hz-inhalt").inert = darueber;
+}
+
+AM_HANDY.addEventListener("change", hzTeileZeigen); // zum Beispiel, wenn ein Tablet gedreht wird
 
 /** Erst wird ein Lebensmittel gewählt, dann die Menge eingegeben. */
 function hzSchritt(lebensmittel) {
   hzLebensmittel = lebensmittel;
   if (lebensmittel) eingabeAngefangen = true;
-  $("hz-schritt-suche").hidden = Boolean(lebensmittel);
-  $("hz-schritt-menge").hidden = !lebensmittel;
-  $("hz-speichern").hidden = !lebensmittel;
+  hzTeileZeigen();
   fehlerLeeren($("hz-formular"));
   if (lebensmittel) {
     $("hz-name").textContent = lebensmittel.name;
     $("hz-basis").textContent = `(${lebensmittel.basis_text})`;
     mengenfeldBeschriften("hz", lebensmittel.basis, lebensmittel.einheit);
     $("hz-menge").value = "";
-    $("hz-menge").focus();
-  } else {
-    $("hz-suche").focus();
+    tastaturErwarten();
+    insFeld($("hz-menge"));
+  } else if (!MIT_FINGER) {
+    insFeld($("hz-suche"));
   }
 }
 
@@ -1018,18 +1100,22 @@ $("hz-suche").addEventListener("input", () => {
 
 $("hz-anderes").addEventListener("click", () => hzSchritt(null));
 
-// Fehlt das Lebensmittel noch, wird es von hier aus angelegt. Das Fenster dafür liegt
-// dann über diesem. Nach dem Speichern geht es hier mit der Menge weiter.
+// Fehlt das Lebensmittel noch, wird es von hier aus angelegt. Die Seite dafür liegt
+// dann über dieser. Nach dem Speichern geht es hier mit der Menge weiter.
 $("hz-neu").addEventListener("click", () => lebensmittelFenster(null, true));
 
-/** Das eben angelegte Lebensmittel ist gleich gewählt: Es fehlt nur noch die Menge. */
+/**
+ * Das eben angelegte Lebensmittel ist gleich gewählt: Es fehlt nur noch die Menge. Erst wenn es da ist,
+ * geht die Seite zum Anlegen zu. So wechselt der Cursor ohne Pause, und die Tastatur bleibt offen.
+ */
 async function hzNeuesLebensmittel(nummer) {
   $("hz-suche").value = "";
   const antwort = await api("GET", "/api/lebensmittel?suche=");
   const liste = antwort.ok ? antwort.inhalt.lebensmittel || [] : [];
   const neues = liste.find((lebensmittel) => lebensmittel.id === nummer);
+  $("dialog-lebensmittel").close(); // dabei wird auch das Foto verworfen
   if (neues) hzSchritt(neues);
-  else await hzSuchen();
+  await hzSuchen(); // die Liste dahinter kennt das neue jetzt auch
 }
 
 beimAbsenden($("hz-formular"), async () => {
@@ -1044,6 +1130,8 @@ beimAbsenden($("hz-formular"), async () => {
     menge: $("hz-menge").value,
   });
   if (!antwort.ok) {
+    // Die Mahlzeiten stehen hinter der Fläche. Stimmt dort etwas nicht, muss sie erst weg.
+    if (AM_HANDY.matches && (antwort.inhalt.felder || {}).mahlzeit) hzSchritt(null);
     fehlerZeigen($("hz-formular"), antwort.inhalt);
     return;
   }
@@ -1062,8 +1150,9 @@ function mengeOeffnen(eintrag) {
   mengenfeldBeschriften("mg", eintrag.basis, eintrag.einheit);
   fehlerLeeren($("mg-formular"));
   $("mg-menge").value = eintrag.menge;
-  $("dialog-menge").showModal();
-  $("mg-menge").select();
+  tastaturErwarten();
+  fensterOeffnen($("dialog-menge"));
+  insFeld($("mg-menge")); // bei der Menge geht die Tastatur sofort auf
 }
 
 beimAbsenden($("mg-formular"), async () => {
@@ -1101,7 +1190,7 @@ function kopierenOeffnen() {
   fehlerLeeren($("kp-formular"));
   $("kp-wohin").replaceChildren(); // keine Antworten von einem anderen Tag stehen lassen
   wohinFragen();
-  $("dialog-kopieren").showModal();
+  fensterOeffnen($("dialog-kopieren"), $("kp-ziel"));
 }
 
 /**
@@ -1194,7 +1283,7 @@ let mzLaeuft = false; // solange eine Änderung gespeichert wird, nimmt das Fens
 async function mahlzeitenOeffnen() {
   fehlerLeeren($("mz-formular"));
   mzMelden("");
-  if (await mahlzeitenHolen()) $("dialog-mahlzeiten").showModal();
+  if (await mahlzeitenHolen()) fensterOeffnen($("dialog-mahlzeiten"));
 }
 
 /** Holt die Liste und zeigt sie im Fenster. Ergebnis: ob das geklappt hat. */
@@ -1325,8 +1414,7 @@ function nameOeffnen(mahlzeit) {
   fehlerLeeren($("nm-formular"));
   fehlerLeeren($("mz-formular"));
   $("nm-name").value = mahlzeit ? mahlzeit.name : "";
-  $("dialog-name").showModal();
-  $("nm-name").select();
+  fensterOeffnen($("dialog-name"), $("nm-name"));
 }
 
 beimAbsenden($("nm-formular"), async () => {
@@ -1706,9 +1794,16 @@ function lebensmittelFenster(lebensmittel, fuerMahlzeit = false) {
     }
   }
   basisTitelSetzen();
-  $("dialog-lebensmittel").showModal();
-  formular.elements.name.focus();
+  fensterOeffnen($("dialog-lebensmittel"), formular.elements.name);
 }
+
+// "Weiter" auf der Tastatur des Handys springt vom Namen zu den Kalorien. Sonst würde sie das halb leere
+// Formular schon abschicken.
+$("lm-name").addEventListener("keydown", (ereignis) => {
+  if (!MIT_FINGER || ereignis.key !== "Enter" || ereignis.isComposing) return;
+  ereignis.preventDefault();
+  $("lm-kcal").focus();
+});
 
 beimAbsenden($("lm-formular"), async () => {
   const formular = $("lm-formular");
@@ -1716,19 +1811,21 @@ beimAbsenden($("lm-formular"), async () => {
   for (const spalte of SPALTEN) daten[spalte.feld] = formular.elements[spalte.feld].value;
 
   const neu = lmBearbeiteId === null;
+  const fuerMahlzeit = lmFuerMahlzeit && neu && $("dialog-hinzufuegen").open;
+  if (fuerMahlzeit) tastaturHalten(); // gleich geht es mit der Menge weiter
   const antwort = neu
     ? await api("POST", "/api/lebensmittel", daten)
     : await api("PUT", `/api/lebensmittel/${lmBearbeiteId}`, daten);
   if (!antwort.ok) {
+    $("lm-tastatur").blur();
     fehlerZeigen(formular, antwort.inhalt);
     return;
   }
-  const fuerMahlzeit = lmFuerMahlzeit && neu && $("dialog-hinzufuegen").open;
-  $("dialog-lebensmittel").close(); // dabei wird auch das Foto verworfen
   if (fuerMahlzeit) {
     await hzNeuesLebensmittel(antwort.inhalt.id);
     return;
   }
+  $("dialog-lebensmittel").close(); // dabei wird auch das Foto verworfen
   zeigeMeldung(neu ? "Lebensmittel angelegt." : "Änderung gespeichert.");
   await lebensmittelLaden();
 });
@@ -1774,10 +1871,6 @@ function fotoMarkenLeeren() {
     zeile.hidden = true;
     zeile.textContent = "";
   }
-  for (const spalte of SPALTEN) {
-    const tipp = $(`lm-tipp-${spalte.feld}`);
-    if (tipp) tipp.hidden = false;
-  }
   $("lm-warnungen").hidden = true;
   $("lm-warnungen").replaceChildren();
 }
@@ -1793,6 +1886,7 @@ function fotoVergessen() {
   fotoKnoepfeSperren(false);
   fotoMarkenLeeren();
   $("lm-foto-ansicht").removeAttribute("src");
+  $("ft-bild").removeAttribute("src");
   $("lm-foto-bild").hidden = true;
   $("dialog-lebensmittel").classList.remove("mit-foto");
   $("lm-datei-kamera").value = "";
@@ -1802,8 +1896,14 @@ function fotoVergessen() {
 function fotoZeigen(adresse) {
   $("lm-foto-ansicht").src = adresse;
   $("lm-foto-bild").hidden = false;
+  $("lm-foto-bild").disabled = !AM_HANDY.matches; // am Rechner steht es schon groß da
   $("dialog-lebensmittel").classList.add("mit-foto");
 }
+
+$("lm-foto-bild").addEventListener("click", () => {
+  $("ft-bild").src = $("lm-foto-ansicht").src;
+  fensterOeffnen($("dialog-foto"));
+});
 
 /**
  * Vor einem neuen Foto: Was vom vorigen Foto eingetragen wurde, verschwindet, damit
@@ -1921,8 +2021,6 @@ function fotoEintragen(ergebnis) {
     const zeile = formular.querySelector(`[data-foto-hinweis="${spalte.feld}"]`);
     zeile.textContent = angabe.hinweis;
     zeile.hidden = false;
-    const tipp = $(`lm-tipp-${spalte.feld}`);
-    if (tipp) tipp.hidden = true; // der Hinweis vom Foto sagt schon, dass das Feld leer bleiben darf
   }
   warnungenZeigen(ergebnis.warnungen);
   fotoGelesen = true;
@@ -1976,8 +2074,7 @@ async function fotoGewaehlt(datei) {
     }
     fotoEintragen(inhalt);
     fotoStand(
-      "Die Werte vom Foto sind eingetragen. Bitte vergleiche sie mit dem Foto und gib einen Namen ein. " +
-        "Gespeichert wird erst, wenn du auf „Speichern“ tippst.",
+      "Die Werte vom Foto sind eingetragen. Vergleiche sie bitte mit dem Foto und gib einen Namen ein.",
       "gut"
     );
   } finally {
@@ -2044,8 +2141,6 @@ for (const spalte of SPALTEN) {
     const zeile = $("lm-formular").querySelector(`[data-foto-hinweis="${spalte.feld}"]`);
     zeile.hidden = true;
     zeile.textContent = "";
-    const tipp = $(`lm-tipp-${spalte.feld}`);
-    if (tipp) tipp.hidden = false;
     clearTimeout(pruefUhr);
     pruefUhr = setTimeout(() => gegenprobe().catch(() => {}), 400);
   });
@@ -2363,7 +2458,7 @@ async function ersteinrichtung() {
   if (!ok || inhalt.fertig) return;
   for (const makro of einstellungenStand.makros) $(`st-${makro.feld}`).value = makro.prozent;
   prozentwerteAnsehen("st");
-  $("dialog-start").showModal();
+  fensterOeffnen($("dialog-start"), $("st-kcal"));
   await geschlossen($("dialog-start"));
   await anzeigen();
   await vorausladen();
@@ -2373,8 +2468,12 @@ beimAbsenden($("st-formular"), async () => {
   const daten = { kcal: $("st-kcal").value };
   for (const feld of MAKRO_FELDER) daten[feld] = $(`st-${feld}`).value;
   const antwort = await api("POST", "/api/einrichten", daten);
-  if (antwort.ok) $("dialog-start").close();
-  else fehlerZeigen($("st-formular"), antwort.inhalt);
+  if (antwort.ok) {
+    $("dialog-start").close();
+    return;
+  }
+  fehlerZeigen($("st-formular"), antwort.inhalt);
+  if ((antwort.inhalt.felder || {}).summe && !antwort.inhalt.felder.kcal) insFeld($("st-kohlenhydrate"));
 });
 
 async function einrichtenSpaeter() {
@@ -2721,11 +2820,16 @@ async function entwurfOeffnen(entwurf) {
 // Am iPhone legt sich die Tastatur einfach über die Seite. Darum misst die App, welcher Teil
 // frei bleibt, und gibt ihn an stil.css weiter: Die Fenster stehen dann genau dort.
 
+const TASTATUR = "ernaehrung-tastatur"; // so hoch war die Zahlentastatur auf diesem Gerät zuletzt
+let tastaturUhr = null; // läuft, solange die Tastatur erwartet wird, aber noch nicht da ist
+
 /** oben, unten: wie viele Pixel am oberen und unteren Rand gerade nicht zu sehen sind. */
 function sichtAnwenden(oben, unten) {
   const wurzel = document.documentElement;
   const warOffen = wurzel.classList.contains("tastatur");
-  const offen = unten > 120; // weniger ist keine Tastatur, sondern zum Beispiel eine Leiste des Browsers
+  // Weniger ist keine Tastatur, sondern zum Beispiel eine Leiste des Browsers. Es zählt beides zusammen:
+  // Für ein Feld weit unten schiebt das iPhone alles nach oben. Dann fehlt oben etwas und unten nicht.
+  const offen = oben + unten > 120;
   wurzel.classList.toggle("tastatur", offen);
   wurzel.style.setProperty("--sicht-oben", offen ? `${Math.round(oben)}px` : "0px");
   wurzel.style.setProperty("--sicht-unten", offen ? `${Math.round(unten)}px` : "0px");
@@ -2741,25 +2845,63 @@ function sichtMessen() {
     return;
   }
   const ganz = document.documentElement.clientHeight;
-  sichtAnwenden(Math.max(0, sicht.offsetTop), Math.max(0, ganz - sicht.offsetTop - sicht.height));
+  const oben = Math.max(0, sicht.offsetTop);
+  const unten = Math.max(0, ganz - sicht.offsetTop - sicht.height);
+  if (oben + unten > 120) {
+    clearTimeout(tastaturUhr);
+    tastaturUhr = null;
+    const feld = document.activeElement;
+    if (feld && feld.inputMode === "decimal") merkzettel.schreiben("localStorage", TASTATUR, Math.round(oben + unten));
+  } else if (tastaturUhr) {
+    return; // Sie ist noch unterwegs.
+  }
+  sichtAnwenden(oben, unten);
 }
 
-/** Rückt das Feld, in das gerade getippt wird, in den freien Bereich über Tastatur und Knöpfen. */
+/**
+ * Gleich geht die Tastatur auf. Die Fläche steht dann von Anfang an dort, wo sie hingehört. Stünde sie
+ * erst ganz unten, würde das iPhone die Seite dahinter hochschieben, um das Feld zu zeigen.
+ */
+function tastaturErwarten() {
+  if (!MIT_FINGER || !window.visualViewport || document.documentElement.classList.contains("tastatur")) return;
+  clearTimeout(tastaturUhr);
+  tastaturUhr = setTimeout(() => {
+    tastaturUhr = null;
+    sichtMessen(); // Kam keine, etwa weil eine echte Tastatur angeschlossen ist, rückt alles zurück.
+  }, 900);
+  const hoehe = merkzettel.lesen("localStorage", TASTATUR) || document.documentElement.clientHeight * 0.4;
+  sichtAnwenden(0, hoehe);
+}
+
+/**
+ * Nach dem Speichern eines neuen Lebensmittels geht es mit der Menge weiter, und dort soll die Tastatur
+ * gleich offen sein. Das iPhone öffnet sie aber nur, wenn direkt beim Antippen ein Feld aktiv wird. Bis
+ * das Feld für die Menge da ist, hält sie deshalb ein unsichtbares offen.
+ */
+function tastaturHalten() {
+  if (MIT_FINGER) $("lm-tastatur").focus({ preventScroll: true });
+}
+
+/** Rückt das Feld, in das gerade getippt wird, in den freien Bereich zwischen oberer Leiste und Tastatur. */
 function feldFreihalten() {
   const feld = document.activeElement;
-  if (!feld || feld.tagName !== "INPUT") return;
+  if (!feld || feld.tagName !== "INPUT" || feld.classList.contains("tastatur-halter")) return;
   if (!document.documentElement.classList.contains("tastatur")) return;
-  const platz = feld.getBoundingClientRect();
-  const fenster = feld.closest("dialog");
-  if (fenster) {
-    const rahmen = fenster.getBoundingClientRect();
-    const knoepfe = fenster.querySelector(".dialog-knoepfe");
-    const unten = rahmen.bottom - (knoepfe ? knoepfe.offsetHeight : 0) - 10;
-    const oben = rahmen.top + 36; // darüber steht noch die Beschriftung des Felds
-    if (platz.bottom > unten) fenster.scrollTop += platz.bottom - unten;
-    else if (platz.top < oben) fenster.scrollTop -= oben - platz.top;
+  const inhalt = feld.closest(".fensterinhalt");
+  if (inhalt) {
+    const zeile = (feld.closest(".feld") || feld).getBoundingClientRect();
+    const rahmen = inhalt.getBoundingClientRect();
+    if (feld.type === "search") {
+      inhalt.scrollTop += zeile.top - rahmen.top; // ganz nach oben, damit darunter Platz für die Treffer ist
+      return;
+    }
+    const luft = Math.max(0, Math.min(56, (rahmen.height - zeile.height) / 2)); // so ist auch die nächste Zeile zu sehen
+    if (zeile.bottom + luft > rahmen.bottom) inhalt.scrollTop += zeile.bottom + luft - rahmen.bottom;
+    else if (zeile.top - luft < rahmen.top) inhalt.scrollTop -= rahmen.top + luft - zeile.top;
     return;
   }
+  if (feld.closest("dialog")) return; // Die Fläche für die Menge sitzt schon über der Tastatur.
+  const platz = feld.getBoundingClientRect();
   const formular = feld.closest("form");
   const knoepfe = formular && formular.querySelector(".formular-knoepfe");
   const verdeckt = parseFloat(document.documentElement.style.getPropertyValue("--sicht-unten")) || 0;
@@ -2876,12 +3018,49 @@ for (const knopf of document.querySelectorAll("[data-schliessen]")) {
   knopf.addEventListener("click", () => knopf.closest("dialog").close());
 }
 
+// Der Pfeil oder das × links oben
+for (const knopf of document.querySelectorAll("[data-zurueck]")) {
+  knopf.addEventListener("click", () => sicher(zurueck)(knopf.closest("dialog")));
+}
+$("hz-zurueck").addEventListener("click", () => sicher(zurueck)($("dialog-hinzufuegen")));
+
+for (const fenster of document.querySelectorAll("dialog.seite, dialog.flaeche")) {
+  // Die Esc-Taste. (Auch eine geschlossene Kamera meldet "cancel", das gehört dann zu ihrem Feld.)
+  fenster.addEventListener("cancel", (ereignis) => {
+    if (ereignis.target !== fenster || fenster.id === "dialog-start") return;
+    ereignis.preventDefault();
+    sicher(zurueck)(fenster);
+  });
+}
+
+// Eine Fläche geht auch zu, wenn man daneben tippt.
+for (const fenster of document.querySelectorAll("dialog.flaeche")) {
+  fenster.addEventListener("click", (ereignis) => {
+    if (ereignis.target === fenster && AM_HANDY.matches) sicher(zurueck)(fenster);
+  });
+  // Beim Wischen auf der Fläche bleibt die Seite dahinter stehen.
+  fenster.addEventListener(
+    "touchmove",
+    (ereignis) => {
+      const inhalt = ereignis.target.closest(".fensterinhalt");
+      if (!inhalt || inhalt.scrollHeight <= inhalt.clientHeight + 1) ereignis.preventDefault();
+    },
+    { passive: false }
+  );
+}
+$("hz-schritt-menge").addEventListener("click", (ereignis) => {
+  if (ereignis.target === $("hz-schritt-menge") && AM_HANDY.matches) sicher(zurueck)($("dialog-hinzufuegen"));
+});
+
 window.addEventListener("hashchange", () => {
   if (location.hash === adresseVonHier()) return; // steht schon da (siehe geheZu)
   if (document.querySelector("dialog[open]")) {
-    // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen,
-    // bleibt die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet.
+    // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen, bleibt
+    // die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet. Eine ganze Seite
+    // oder eine Fläche geht dabei zu, so wie mit dem Pfeil.
     history.replaceState(null, "", adresseVonHier());
+    const fenster = oberstesFenster();
+    if (AM_HANDY.matches && fenster.matches(".seite, .flaeche")) sicher(zurueck)(fenster);
     return;
   }
   sicher(anzeigen)();
