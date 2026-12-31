@@ -127,6 +127,9 @@ let meldungsOrt = null; // Eine Meldung mit Knopf gehört zu der Ansicht, in der
 /** Zeigt unten kurz eine Meldung an, auf Wunsch mit einem Knopf: { text, tun }. */
 function zeigeMeldung(text, schlecht, knopf = null) {
   const kasten = $("meldung");
+  // Ein offenes Fenster liegt über allem anderen. Zu sehen ist die Meldung dann nur, wenn sie in ihm steht.
+  const halter = oberstesFenster() || document.body;
+  if (kasten.parentElement !== halter) halter.append(kasten);
   kasten.textContent = text;
   if (knopf) {
     const antippen = () => {
@@ -151,10 +154,11 @@ function meldungAusblenden() {
 
 /**
  * Das Fenster, das gerade ganz oben liegt, oder null. Über "Mahlzeiten bearbeiten"
- * kann ein zweites Fenster offen sein. Es steht in der Seite weiter hinten.
+ * kann ein zweites Fenster offen sein. Es steht in der Seite weiter hinten. Was am Rechner
+ * neben der Liste der Einstellungen steht, ist ein Teil der Seite und kein Fenster.
  */
 function oberstesFenster() {
-  const offene = document.querySelectorAll("dialog[open]");
+  const offene = document.querySelectorAll("dialog[open]:not(.daneben)");
   return offene.length ? offene[offene.length - 1] : null;
 }
 
@@ -287,6 +291,12 @@ function fensterOeffnen(fenster, feld = null) {
   if (feld && !MIT_FINGER) insFeld(feld);
 }
 
+/** Ist in einem Fenster etwas eingegeben, das noch nicht gespeichert ist? */
+const getippt = (fenster) => fenster.open && eingabenIn(fenster) !== beimOeffnen.get(fenster);
+
+const verwerfenFragen = () =>
+  fragen("Eingaben verwerfen?", "Was du eingegeben hast, ist noch nicht gespeichert.", "Verwerfen", "Weiter bearbeiten");
+
 /** Setzt den Cursor in ein Feld. Was darin steht, ist ausgewählt und lässt sich gleich überschreiben. */
 function insFeld(feld) {
   feld.focus();
@@ -301,18 +311,8 @@ async function zurueck(fenster) {
   // Bei "Lebensmittel hinzufügen" liegt die Menge am Handy als Fläche über der Liste. Sie geht zuerst zu.
   const auswahl = fenster === $("dialog-hinzufuegen");
   const nurMenge = auswahl && AM_HANDY.matches && Boolean(hzLebensmittel);
-  const offen = auswahl
-    ? nurMenge && $("hz-menge").value.trim() !== ""
-    : eingabenIn(fenster) !== beimOeffnen.get(fenster);
-  if (AM_HANDY.matches && offen) {
-    const weg = await fragen(
-      "Eingaben verwerfen?",
-      "Was du eingegeben hast, ist noch nicht gespeichert.",
-      "Verwerfen",
-      "Weiter bearbeiten"
-    );
-    if (!weg) return;
-  }
+  const offen = auswahl ? nurMenge && $("hz-menge").value.trim() !== "" : getippt(fenster);
+  if (AM_HANDY.matches && offen && !(await verwerfenFragen())) return;
   if (nurMenge) hzSchritt(null);
   else if (fenster === $("dialog-start")) await einrichtenSpaeter();
   else fenster.close();
@@ -459,6 +459,8 @@ async function anzeigen() {
   adresseLesen();
   if (meldungsOrt && meldungsOrt !== adresseVonHier()) meldungAusblenden(); // "Rückgängig" gilt nur für den Tag davor
   document.body.dataset.seite = zustand.seite;
+  // Am Rechner: Die Unterseite der Einstellungen wird frei. Ist darin etwas getippt, wartet sie damit.
+  if (zustand.seite !== "einstellungen" && nebenan() && !getippt(nebenan())) nebenanWegstellen();
   for (const bereich of BEREICHE) {
     const aktiv = bereich === zustand.seite;
     $(`seite-${bereich}`).hidden = !aktiv;
@@ -799,13 +801,8 @@ beimAbsenden($("zl-formular"), async () => {
   }
   $("dialog-ziel").close();
   zeigeMeldung(`Kalorienziel gespeichert: ${antwort.inhalt.kcal} kcal, gültig ab heute.`);
-  // Das Fenster lässt sich von der Tagesseite und aus den Einstellungen öffnen.
-  if (zustand.seite !== "einstellungen") {
-    await tagLaden();
-    return;
-  }
-  await einstellungenLaden();
-  await vorausladen(); // damit "Tag" und "Nährwerte" das neue Ziel schon kennen
+  await tagLaden();
+  await staendeLaden(); // damit das neue Ziel auch schon in den Einstellungen steht
 });
 
 // ----- Makros: je Makro gegessen, Ziel und übrig -----
@@ -1369,11 +1366,16 @@ beimAbsenden($("kp-formular"), async () => {
 let mzListe = []; // die Mahlzeiten, wie sie gerade im Fenster stehen
 let mzLaeuft = false; // solange eine Änderung gespeichert wird, nimmt das Fenster keine zweite an
 
-/** Öffnet das Fenster mit der Liste der eigenen Mahlzeiten. */
-async function mahlzeitenOeffnen() {
+/** Füllt die Seite mit der Liste der eigenen Mahlzeiten. Ergebnis: ob das geklappt hat. */
+function mahlzeitenFuellen() {
   fehlerLeeren($("mz-formular"));
   mzMelden("");
-  if (await mahlzeitenHolen()) fensterOeffnen($("dialog-mahlzeiten"));
+  return mahlzeitenHolen();
+}
+
+/** Öffnet sie aus dem Bereich "Tag". In den Einstellungen öffnet unterseiteOeffnen dieselbe Seite. */
+async function mahlzeitenOeffnen() {
+  if (await mahlzeitenFuellen()) fensterOeffnen($("dialog-mahlzeiten"));
 }
 
 /** Holt die Liste und zeigt sie im Fenster. Ergebnis: ob das geklappt hat. */
@@ -1393,7 +1395,8 @@ async function mahlzeitenHolen() {
 /** Nach jeder Änderung: die Liste im Fenster und die Seite dahinter auf den neuen Stand bringen. */
 async function nachMahlzeitenAenderung() {
   await mahlzeitenHolen();
-  if (zustand.seite === "tag") await tagLaden(true);
+  await tagLaden(true);
+  await staendeLaden(); // die Anzahl in den Einstellungen
 }
 
 /** Schreibt unter die Liste, was zuletzt geschehen ist. Vorleseprogramme lesen es vor. */
@@ -2261,131 +2264,213 @@ async function lebensmittelLoeschen(lebensmittel) {
 }
 
 // ---------------------------------------------------------------------------
-// Bereich "Einstellungen": Kalorienziel, Makros, Tageswerte, Backup und Schlüssel
+// Bereich "Einstellungen": eine kurze Liste, jeder Punkt öffnet seine Seite
 // ---------------------------------------------------------------------------
 
 const MAKRO_FELDER = ["kohlenhydrate", "eiweiss", "fett"];
 const GRENZEN_FELDER = ["zucker", "ballaststoffe"]; // die beiden Tageswerte in Gramm
 let einstellungenStand = null; // was die App zuletzt zu den Einstellungen geliefert hat
 
-/**
- * Holt die Einstellungen und zeigt sie an.
- * voraus: Der Bereich ist noch gar nicht zu sehen und wird nur schon gefüllt.
- * gespeichert: Eben wurden die "makros" oder die "grenzen" gespeichert. Ihre Felder zeigen
- *   jetzt den gespeicherten Stand. Was in den anderen Feldern getippt ist, bleibt stehen.
- */
-async function einstellungenLaden({ voraus = false, gespeichert = "" } = {}) {
-  const antwort = await api("GET", "/api/einstellungen");
-  if (!voraus && zustand.seite !== "einstellungen") return; // inzwischen woanders
-  if (!antwort.ok) {
-    if (!voraus) {
-      zeigeMeldung(antwort.inhalt.fehler || "Die Einstellungen konnten nicht geladen werden.", true);
-    }
-    return;
-  }
-  const einstellungen = antwort.inhalt;
-  // Getipptes, das noch nicht gespeichert ist, wird nicht überschrieben.
-  const makrosBehalten = gespeichert !== "makros" && makrosGeaendert();
-  const grenzenBehalten = gespeichert !== "grenzen" && grenzenGeaendert();
-  einstellungenStand = einstellungen;
-  // Damit das Fenster "Kalorienziel" auch von hier aus das jetzige Ziel kennt.
-  if (zustand.seite === "einstellungen") {
-    zielStand = { aktuelles_ziel: einstellungen.kalorienziel, heute: einstellungen.heute };
-  }
-
-  const hatZiel = Boolean(einstellungen.kalorienziel);
-  $("es-ziel").textContent = hatZiel
-    ? `${einstellungen.kalorienziel} kcal pro Tag`
-    : "Du hast noch kein Kalorienziel eingegeben.";
-  $("es-ziel-aendern").textContent = hatZiel ? "Ziel ändern" : "Ziel eingeben";
-  $("es-ziel-aendern").classList.toggle("haupt", !hatZiel);
-  $("ma-ohne-ziel").hidden = hatZiel;
-
-  if (!makrosBehalten) {
-    fehlerLeeren($("ma-formular"));
-    for (const makro of einstellungen.makros) {
-      $(`ma-${makro.feld}`).value = makro.prozent;
-    }
-  }
-  prozentwerteAnsehen("ma");
-  if (!grenzenBehalten) {
-    fehlerLeeren($("gr-formular"));
-    for (const feld of GRENZEN_FELDER) $(`gr-${feld}`).value = einstellungen.grenzen[feld] || "";
-  }
-  schluesselZeigen((await api("GET", "/api/schluessel")).inhalt);
-  backupZeigen((await api("GET", "/api/backup")).inhalt);
+/** Holt den neuesten Stand und schreibt ihn grau hinter die vier Punkte. Ergebnis: ob das geklappt hat. */
+async function staendeLaden() {
+  const einstellungen = await api("GET", "/api/einstellungen");
+  const mahlzeiten = await api("GET", "/api/mahlzeiten");
+  const schluessel = await api("GET", "/api/schluessel");
+  const backup = await api("GET", "/api/backup");
+  if (![einstellungen, mahlzeiten, schluessel, backup].every((antwort) => antwort.ok)) return false;
+  einstellungenStand = einstellungen.inhalt;
+  const { kalorienziel } = einstellungenStand;
+  $("es-ziel").textContent = kalorienziel ? `${kalorienziel} kcal` : "Noch kein Ziel";
+  $("es-mahlzeiten").textContent = String(mahlzeiten.inhalt.mahlzeiten.length);
+  schluesselZeigen(schluessel.inhalt);
+  backupZeigen(backup.inhalt);
+  return true;
 }
 
-/**
- * Zählt die drei Prozentwerte zusammen und zeigt, was sie in Gramm ergeben: "ma" sind die Felder
- * in den Einstellungen, "st" die der Ersteinrichtung. Speichern geht nur, wenn es zusammen genau
- * 100 % sind. Geprüft und verbindlich gerechnet wird beim Speichern noch einmal.
- */
-function prozentwerteAnsehen(vorsilbe) {
-  const werte = {};
+/** voraus: Der Bereich ist noch gar nicht zu sehen und wird nur schon gefüllt. */
+async function einstellungenLaden({ voraus = false } = {}) {
+  const geklappt = await staendeLaden();
+  if (voraus || zustand.seite !== "einstellungen") return;
+  if (!geklappt) zeigeMeldung("Die Einstellungen konnten nicht geladen werden.", true);
+  else if (!AM_HANDY.matches) await nebenanZeigen();
+}
+
+// ----- Die Unterseiten: am Handy über den ganzen Bildschirm, am Rechner neben der Liste -----
+
+// Zu jedem Punkt der Liste: seine Seite und womit sie gefüllt wird (Ergebnis: ob das geklappt hat).
+const UNTERSEITEN = {
+  ziele: { seite: "dialog-ziele", fuellen: zieleFuellen },
+  mahlzeiten: { seite: "dialog-mahlzeiten", fuellen: mahlzeitenFuellen },
+  foto: { seite: "dialog-schluessel", fuellen: schluesselFuellen },
+  daten: { seite: "dialog-daten", fuellen: datenFuellen },
+};
+let unterseite = "ziele"; // welche am Rechner neben der Liste steht
+
+/** Wird ein Punkt der Liste angetippt. */
+async function unterseiteOeffnen(name) {
+  const { seite, fuellen } = UNTERSEITEN[name];
+  if (AM_HANDY.matches) {
+    if (await fuellen()) fensterOeffnen($(seite));
+    return;
+  }
+  const bisher = nebenan();
+  if (bisher === $(seite)) return;
+  if (bisher && getippt(bisher) && !(await verwerfenFragen())) return;
+  nebenanWegstellen();
+  unterseite = name;
+  await nebenanZeigen();
+}
+
+/** Die Seite, die am Rechner gerade neben der Liste steht, oder null. */
+function nebenan() {
+  return $("es-daneben").querySelector("dialog");
+}
+
+/** Stellt die gewählte Seite neben die Liste, mit dem neuesten Stand. Was darin schon getippt ist, bleibt stehen. */
+async function nebenanZeigen() {
+  const gewaehlt = unterseite;
+  for (const punkt of document.querySelectorAll(".es-punkt")) {
+    if (punkt.dataset.unterseite === gewaehlt) punkt.setAttribute("aria-current", "true");
+    else punkt.removeAttribute("aria-current");
+  }
+  const { seite, fuellen } = UNTERSEITEN[gewaehlt];
+  const fenster = $(seite);
+  if (nebenan() === fenster && getippt(fenster)) return;
+  if (!(await fuellen())) return;
+  if (gewaehlt !== unterseite || zustand.seite !== "einstellungen" || AM_HANDY.matches) return; // inzwischen anders entschieden
+  if (nebenan() !== fenster) nebenanHinstellen(fenster);
+  beimOeffnen.set(fenster, eingabenIn(fenster));
+}
+
+function nebenanHinstellen(fenster) {
+  nebenanWegstellen();
+  $("es-daneben").append(fenster);
+  fenster.classList.add("daneben");
+  fenster.open = true; // kein eigenes Fenster, nur sichtbar
+}
+
+/** Stellt die Seite zurück an ihren Platz. Von dort öffnet sie auch der Bereich "Tag" (Mahlzeiten bearbeiten). */
+function nebenanWegstellen() {
+  const fenster = nebenan();
+  if (!fenster) return;
+  fenster.close();
+  fenster.classList.remove("daneben");
+  $("dialog-name").before(fenster);
+}
+
+/** Das Fenster wurde schmaler oder breiter, oder ein Tablet wurde gedreht. Was getippt ist, geht dabei mit. */
+async function unterseiteUmstellen() {
+  if (zustand.seite !== "einstellungen") return;
+  if (AM_HANDY.matches) {
+    const fenster = nebenan();
+    const mitnehmen = fenster && getippt(fenster);
+    nebenanWegstellen();
+    if (mitnehmen) fenster.showModal();
+    return;
+  }
+  const offene = Object.entries(UNTERSEITEN).find(([, { seite }]) => $(seite) === oberstesFenster());
+  if (offene) {
+    unterseite = offene[0];
+    const fenster = $(offene[1].seite);
+    fenster.close();
+    nebenanHinstellen(fenster);
+  }
+  await nebenanZeigen();
+}
+
+/** Nach dem Speichern: Am Handy geht die Seite zu, am Rechner bleibt sie neben der Liste stehen. */
+async function unterseiteGespeichert(fenster, text) {
+  if (fenster === nebenan()) beimOeffnen.set(fenster, eingabenIn(fenster)); // jetzt ist nichts mehr offen
+  else fenster.close();
+  zeigeMeldung(text);
+  await einstellungenLaden();
+  await vorausladen(); // damit "Tag" und "Nährwerte" es schon kennen
+}
+
+// ----- Seite "Tagesziele" -----
+
+/** Das Kalorienziel aus einem Feld, sobald dort eine ganze Zahl steht, sonst null. "2.300" gilt auch. */
+function kcalAus(feld) {
+  const text = $(feld).value.trim().replace(/^([1-9][0-9]?)\.([0-9]{3})$/, "$1$2");
+  return /^[1-9][0-9]{0,4}$/.test(text) ? Number(text) : null;
+}
+
+/** So viel Gramm sind es bei diesem Anteil. Das ist die Vorschau beim Tippen, verbindlich rechnet rechnen.js. */
+function grammAus(kcal, prozent, feld) {
+  const makro = einstellungenStand.makros.find((eines) => eines.feld === feld);
+  return Math.round((kcal * prozent) / 100 / makro.kcal_pro_gramm);
+}
+
+async function zieleFuellen() {
+  if (!(await staendeLaden())) {
+    zeigeMeldung("Die Tagesziele konnten nicht geladen werden.", true);
+    return false;
+  }
+  fehlerLeeren($("tz-formular"));
+  $("tz-kcal").value = einstellungenStand.kalorienziel || "";
+  for (const feld of MAKRO_FELDER) $(`tz-${feld}`).value = einstellungenStand.anteile[feld];
+  for (const feld of GRENZEN_FELDER) $(`tz-${feld}`).value = einstellungenStand.grenzen[feld];
+  zieleAnsehen();
+  return true;
+}
+
+/** Bei jedem Tippen: die Gramm hinter jedem Makro und darunter, ob alles verteilt ist. Speichern geht nur bei 100 %. */
+function zieleAnsehen() {
+  const kcal = kcalAus("tz-kcal");
+  let summe = 0;
+  let lesbar = true;
   for (const feld of MAKRO_FELDER) {
-    const text = $(`${vorsilbe}-${feld}`).value.trim();
-    werte[feld] = /^[0-9]{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) : null;
+    const text = $(`tz-${feld}`).value.trim();
+    const prozent = /^[0-9]{1,3}$/.test(text) ? Number(text) : null;
+    if (prozent !== null) summe += prozent;
+    else if (text !== "") lesbar = false; // ein leeres Feld zählt als 0
+    $(`tz-gramm-${feld}`).textContent = kcal === null || prozent === null ? "" : `${grammAus(kcal, prozent, feld)} g`;
   }
-  const alleDa = MAKRO_FELDER.every((feld) => werte[feld] !== null);
-  const summe = alleDa ? MAKRO_FELDER.reduce((bisher, feld) => bisher + werte[feld], 0) : null;
-
-  let text = "Bitte in alle drei Felder eine ganze Zahl von 0 bis 100 eintragen.";
-  if (summe === 100) text = "Zusammen: 100 %. Das passt.";
-  else if (summe !== null && summe < 100) text = `Zusammen: ${summe} %. Es fehlen ${100 - summe} %.`;
-  else if (summe !== null) text = `Zusammen: ${summe} %. Das sind ${summe - 100} % zu viel.`;
-  $(`${vorsilbe}-summe`).textContent = text;
-  $(`${vorsilbe}-summe`).classList.toggle("passt", summe === 100);
-  $(`${vorsilbe}-speichern`).disabled = summe !== 100;
-
-  let ziel = einstellungenStand && einstellungenStand.kalorienziel;
-  if (vorsilbe === "st") ziel = /^[1-9][0-9]{0,4}$/.test($("st-kcal").value.trim()) ? $("st-kcal").value.trim() : null;
-  for (const makro of (einstellungenStand && einstellungenStand.makros) || []) {
-    const prozent = werte[makro.feld];
-    $(`${vorsilbe}-gramm-${makro.feld}`).textContent =
-      ziel && prozent !== null
-        ? `ergibt ${Math.round((Number(ziel) * prozent) / 100 / makro.kcal_pro_gramm)} g am Tag`
-        : "";
-  }
+  const passt = lesbar && summe === 100;
+  let text = "Zusammen 100 %";
+  if (!lesbar) text = "Bitte nur ganze Zahlen eingeben";
+  else if (summe < 100) text = `Noch ${100 - summe} % zu verteilen`;
+  else if (summe > 100) text = `${summe - 100} % zu viel`;
+  $("tz-summe").textContent = text;
+  $("tz-summe").classList.toggle("passt", passt);
+  for (const knopf of $("tz-formular").querySelectorAll('[type="submit"]')) knopf.disabled = !passt;
 }
 
-beimAbsenden($("ma-formular"), async () => {
+beimAbsenden($("tz-formular"), async () => {
   const daten = {};
-  for (const feld of MAKRO_FELDER) daten[feld] = $(`ma-${feld}`).value;
-  const antwort = await api("PUT", "/api/makro-anteile", daten);
-  if (!antwort.ok) {
-    fehlerZeigen($("ma-formular"), antwort.inhalt);
-    return;
-  }
-  zeigeMeldung("Makro-Ziele gespeichert. Sie gelten ab heute.");
-  await einstellungenLaden({ gespeichert: "makros" });
-  await vorausladen(); // damit "Tag" und "Nährwerte" die neuen Ziele schon kennen
+  for (const feld of ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER]) daten[feld] = $(`tz-${feld}`).value.trim();
+  const antwort = await api("PUT", "/api/tagesziele", daten);
+  if (antwort.ok) await unterseiteGespeichert($("dialog-ziele"), "Tagesziele gespeichert. Sie gelten ab heute.");
+  else fehlerZeigen($("tz-formular"), antwort.inhalt);
 });
 
-// Zucker und Ballaststoffe: die beiden Tageswerte in Gramm.
-beimAbsenden($("gr-formular"), async () => {
-  const daten = {};
-  for (const feld of GRENZEN_FELDER) daten[feld] = $(`gr-${feld}`).value;
-  const antwort = await api("PUT", "/api/grenzen", daten);
-  if (!antwort.ok) {
-    fehlerZeigen($("gr-formular"), antwort.inhalt);
-    return;
-  }
-  zeigeMeldung("Gespeichert. Es gilt ab heute.");
-  await einstellungenLaden({ gespeichert: "grenzen" });
-  await vorausladen();
-});
-
-// ----- Schlüssel für die Foto-Erkennung -----
+// ----- Seite "Foto-Erkennung": der Schlüssel für Claude -----
 
 let schluesselDa = false;
 
 /** Zeigt, ob ein Schlüssel gespeichert ist. Zu sehen sind davon nur die letzten vier Zeichen. */
 function schluesselZeigen({ vorhanden, ende }) {
   schluesselDa = vorhanden;
+  $("es-foto").textContent = vorhanden ? "Eingerichtet" : "Nicht eingerichtet";
   $("sl-da").hidden = !vorhanden;
-  $("sl-formular").hidden = vorhanden;
   $("sl-verdeckt").textContent = vorhanden ? `sk-ant-••••••••${ende}` : "";
+  $("sl-loeschen").hidden = !vorhanden;
+  $("sl-feld-titel").textContent = vorhanden ? "Ersetzen" : "Schlüssel";
+  $("sl-schluessel").placeholder = vorhanden ? "Neuen einfügen" : "Hier einfügen";
+  schluesselAnsehen();
+}
+
+/** Ist schon einer da, gibt es erst etwas zu speichern, wenn ein neuer im Feld steht. */
+function schluesselAnsehen() {
+  const nichtsZuTun = schluesselDa && $("sl-schluessel").value === "";
+  for (const knopf of $("sl-formular").querySelectorAll('[type="submit"]')) knopf.hidden = nichtsZuTun;
+}
+
+async function schluesselFuellen() {
+  fehlerLeeren($("sl-formular"));
+  $("sl-formular").reset();
+  schluesselZeigen((await api("GET", "/api/schluessel")).inhalt);
+  return true;
 }
 
 beimAbsenden($("sl-formular"), async () => {
@@ -2396,9 +2481,8 @@ beimAbsenden($("sl-formular"), async () => {
   }
   fehlerLeeren($("sl-formular"));
   $("sl-formular").reset();
-  $("sl-schluessel").blur(); // schließt die Tastatur
   schluesselZeigen(antwort.inhalt);
-  zeigeMeldung("Schlüssel gespeichert.");
+  await unterseiteGespeichert($("dialog-schluessel"), "Schlüssel gespeichert.");
 });
 
 async function schluesselLoeschen() {
@@ -2412,13 +2496,18 @@ async function schluesselLoeschen() {
   zeigeMeldung("Schlüssel gelöscht.");
 }
 
-// ----- Backup -----
+// ----- Seite "Daten und Backup" -----
+
+function datenFuellen() {
+  backupFehler("");
+  return staendeLaden();
+}
 
 /** Zeigt in den Einstellungen, wann zuletzt gesichert wurde, und erinnert auf der Seite "Tag" daran. */
 function backupZeigen({ letztes, faellig, tage }) {
-  $("bk-stand").textContent = letztes
-    ? `Letztes Backup: ${DATUM_OHNE_WOCHENTAG.format(new Date(letztes))}`
-    : "Du hast noch kein Backup gespeichert.";
+  const wann = { 0: "Zuletzt heute", 1: "Zuletzt gestern" }[tage] || `Vor ${tage} Tagen`;
+  $("es-backup").textContent = letztes ? wann : "Noch kein Backup";
+  $("bk-stand").textContent = letztes ? DATUM_OHNE_WOCHENTAG.format(new Date(letztes)) : "Noch keines";
   $("erinnerung").hidden = !faellig;
   $("erinnerung-text").textContent =
     tage === null ? "Du hast noch kein Backup gespeichert." : `Dein letztes Backup ist ${tage} Tage alt.`;
@@ -2427,9 +2516,8 @@ function backupZeigen({ letztes, faellig, tage }) {
 /** Hat das Gerät zugesagt, die Daten nicht von selbst zu löschen? */
 function dauerhaftZeigen({ zugesagt }) {
   $("bk-dauerhaft").textContent =
-    zugesagt === false
-      ? "Dieser Browser sagt nicht zu, die Daten dauerhaft aufzuheben. Speichere deshalb regelmäßig ein Backup."
-      : "";
+    "Dieser Browser sagt nicht zu, die Daten dauerhaft aufzuheben. Speichere deshalb regelmäßig ein Backup.";
+  $("bk-dauerhaft").hidden = zugesagt !== false;
 }
 
 function backupFehler(text) {
@@ -2541,13 +2629,34 @@ async function installierenZeigen() {
   await geschlossen($("dialog-installieren"));
 }
 
+/** Zählt beim ersten Öffnen die drei Prozentwerte zusammen und zeigt, was sie in Gramm ergeben. */
+function startwerteAnsehen() {
+  const kcal = kcalAus("st-kcal");
+  const werte = MAKRO_FELDER.map((feld) => {
+    const text = $(`st-${feld}`).value.trim();
+    const prozent = /^[0-9]{1,3}$/.test(text) && Number(text) <= 100 ? Number(text) : null;
+    $(`st-gramm-${feld}`).textContent =
+      kcal === null || prozent === null ? "" : `ergibt ${grammAus(kcal, prozent, feld)} g am Tag`;
+    return prozent;
+  });
+  const summe = werte.includes(null) ? null : werte.reduce((bisher, wert) => bisher + wert, 0);
+
+  let text = "Bitte in alle drei Felder eine ganze Zahl von 0 bis 100 eintragen.";
+  if (summe === 100) text = "Zusammen: 100 %. Das passt.";
+  else if (summe !== null && summe < 100) text = `Zusammen: ${summe} %. Es fehlen ${100 - summe} %.`;
+  else if (summe !== null) text = `Zusammen: ${summe} %. Das sind ${summe - 100} % zu viel.`;
+  $("st-summe").textContent = text;
+  $("st-summe").classList.toggle("passt", summe === 100);
+  $("st-speichern").disabled = summe !== 100;
+}
+
 /** Fragt beim allerersten Öffnen nach Kalorienziel und Verteilung. */
 async function ersteinrichtung() {
   const { ok, inhalt } = await api("GET", "/api/einrichten");
   if (!ok) zeigeMeldung("Die App kommt gerade nicht an ihren Speicher. Bitte schließ sie und öffne sie noch einmal.", true);
   if (!ok || inhalt.fertig) return;
   for (const makro of einstellungenStand.makros) $(`st-${makro.feld}`).value = makro.prozent;
-  prozentwerteAnsehen("st");
+  startwerteAnsehen();
   fensterOeffnen($("dialog-start"), $("st-kcal"));
   await geschlossen($("dialog-start"));
   await anzeigen();
@@ -2587,30 +2696,10 @@ function adresseVonHier() {
   return zeigtTag() ? `#${zustand.seite}/${zustand.datum}` : `#${zustand.seite}`;
 }
 
-/** Wurde bei den Makro-Zielen etwas getippt, das noch nicht gespeichert ist? */
-function makrosGeaendert() {
-  if (zustand.seite !== "einstellungen" || !einstellungenStand) return false;
-  return einstellungenStand.makros.some(
-    (makro) => $(`ma-${makro.feld}`).value.trim() !== String(makro.prozent)
-  );
-}
-
-/** Dasselbe für Ballaststoffe und Zucker. */
-function grenzenGeaendert() {
-  if (zustand.seite !== "einstellungen" || !einstellungenStand) return false;
-  return GRENZEN_FELDER.some(
-    (feld) => $(`gr-${feld}`).value.trim() !== (einstellungenStand.grenzen[feld] || "")
-  );
-}
-
-/** Wurde in den Einstellungen etwas getippt, das noch nicht gespeichert ist? */
-function einstellungenGeaendert() {
-  return makrosGeaendert() || grenzenGeaendert() || $("sl-schluessel").value !== "";
-}
-
 /** Solange eine Eingabe offen ist, wird nichts neu geladen, was sie überschreiben könnte. */
 function eingabeLaeuft() {
-  return Boolean(document.querySelector("dialog[open]")) || einstellungenGeaendert();
+  if (oberstesFenster()) return true;
+  return zustand.seite === "einstellungen" && Boolean(nebenan()) && getippt(nebenan());
 }
 
 /** Die App ist wieder zu sehen, zum Beispiel nach einer Nacht im Hintergrund. */
@@ -2760,15 +2849,12 @@ let eingabeAngefangen = false; // Wurde in einem offenen Fenster schon etwas get
 function entwurfMerken() {
   clearTimeout(entwurfUhr);
   if (entwurfWartet) return;
-  const fenster = [...document.querySelectorAll("dialog[open]:not([data-ohne-entwurf])")];
-  const makros = makrosGeaendert()
-    ? Object.fromEntries(MAKRO_FELDER.map((feld) => [feld, $(`ma-${feld}`).value]))
-    : null;
-  const grenzen = grenzenGeaendert()
-    ? Object.fromEntries(GRENZEN_FELDER.map((feld) => [feld, $(`gr-${feld}`).value]))
-    : null;
+  // Was am Rechner neben der Liste der Einstellungen steht, zählt nur, wenn darin etwas getippt ist.
+  const fenster = [...document.querySelectorAll("dialog[open]:not([data-ohne-entwurf])")].filter(
+    (eines) => !eines.classList.contains("daneben") || (zustand.seite === "einstellungen" && getippt(eines))
+  );
   if (fenster.length === 0) eingabeAngefangen = false;
-  if (!eingabeAngefangen && !makros && !grenzen) {
+  if (!eingabeAngefangen) {
     merkzettel.loeschen("localStorage", ENTWURF); // auch ein leeres Fenster ist es nicht wert
     return;
   }
@@ -2785,9 +2871,8 @@ function entwurfMerken() {
     heute: hzGeoeffnetAm && $("dialog-hinzufuegen").open ? hzGeoeffnetAm : heute(),
     seite: zustand.seite,
     datum: zustand.datum,
+    unterseite,
     felder,
-    makros,
-    grenzen,
     hzLebensmittel: hzLebensmittel && hzLebensmittel.id,
     lmBearbeiteId,
     lmFuerMahlzeit,
@@ -2818,6 +2903,7 @@ async function entwurfAufnehmen() {
   // Dieselbe Ansicht wie vorher, denn das Fenster gehört zu diesem Tag.
   zustand.seite = entwurf.seite;
   zustand.datum = istDatum(entwurf.datum) ? entwurf.datum : heute();
+  if (entwurf.unterseite in UNTERSEITEN) unterseite = entwurf.unterseite;
   history.replaceState(null, "", adresseVonHier());
   await anzeigen();
   if (entwurf.heute !== heute()) tagWartet = true; // danach geht es mit dem neuen Tag weiter
@@ -2844,12 +2930,10 @@ async function entwurfOeffnen(entwurf) {
     return (antwort.inhalt.lebensmittel || []).find((eines) => eines.id === nummer) || null;
   };
 
-  if (entwurf.makros && zustand.seite === "einstellungen") {
-    for (const feld of MAKRO_FELDER) $(`ma-${feld}`).value = entwurf.makros[feld];
-    prozentwerteAnsehen("ma");
-  }
-  if (entwurf.grenzen && zustand.seite === "einstellungen") {
-    for (const feld of GRENZEN_FELDER) $(`gr-${feld}`).value = entwurf.grenzen[feld];
+  if (felder["dialog-ziele"]) {
+    await unterseiteOeffnen("ziele");
+    fuellen("dialog-ziele", ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER]);
+    zieleAnsehen();
   }
   if (felder["dialog-hinzufuegen"]) {
     hinzufuegenOeffnen({ id: Number(felder["dialog-hinzufuegen"].mahlzeit) });
@@ -2992,10 +3076,8 @@ function feldFreihalten() {
   }
   if (feld.closest("dialog")) return; // Die Fläche für die Menge sitzt schon über der Tastatur.
   const platz = feld.getBoundingClientRect();
-  const formular = feld.closest("form");
-  const knoepfe = formular && formular.querySelector(".formular-knoepfe");
   const verdeckt = parseFloat(document.documentElement.style.getPropertyValue("--sicht-unten")) || 0;
-  const unten = document.documentElement.clientHeight - verdeckt - (knoepfe ? knoepfe.offsetHeight + 18 : 0) - 10;
+  const unten = document.documentElement.clientHeight - verdeckt - 10;
   if (platz.bottom > unten) window.scrollBy(0, platz.bottom - unten);
 }
 
@@ -3012,12 +3094,14 @@ for (const bereich of BEREICHE) {
   });
   reiter.addEventListener("click", () => geheZu(bereich));
 }
-$("es-ziel-aendern").addEventListener("click", zielOeffnen);
-for (const feld of MAKRO_FELDER) {
-  $(`ma-${feld}`).addEventListener("input", () => prozentwerteAnsehen("ma"));
-  $(`st-${feld}`).addEventListener("input", () => prozentwerteAnsehen("st"));
+for (const punkt of document.querySelectorAll(".es-punkt")) {
+  punkt.addEventListener("click", () => sicher(unterseiteOeffnen)(punkt.dataset.unterseite));
 }
-$("st-kcal").addEventListener("input", () => prozentwerteAnsehen("st"));
+AM_HANDY.addEventListener("change", sicher(unterseiteUmstellen));
+$("tz-formular").addEventListener("input", zieleAnsehen);
+$("st-formular").addEventListener("input", startwerteAnsehen);
+$("sl-schluessel").addEventListener("input", schluesselAnsehen);
+$("dialog-schluessel").addEventListener("close", () => $("sl-formular").reset()); // Der Schlüssel bleibt nirgends stehen.
 $("st-spaeter").addEventListener("click", sicher(einrichtenSpaeter));
 $("dialog-start").addEventListener("cancel", (ereignis) => ereignis.preventDefault()); // Esc-Taste am Rechner
 
@@ -3174,7 +3258,7 @@ $("hz-schritt-menge").addEventListener("click", (ereignis) => {
 window.addEventListener("hashchange", () => {
   if (location.hash === adresseVonHier()) return; // steht schon da (siehe geheZu)
   $("dialog-menue").close();
-  if (document.querySelector("dialog[open]")) {
+  if (oberstesFenster()) {
     // Am iPhone geht das Wischen vom linken Rand zur vorigen Ansicht. Ist ein Fenster offen, bleibt
     // die Seite dahinter stehen, damit die Eingabe nicht bei einem anderen Tag landet. Eine ganze Seite
     // oder eine Fläche geht dabei zu, so wie mit dem Pfeil.
@@ -3237,7 +3321,7 @@ setInterval(() => {
   if (takte % 1200 === 0) fassungPruefen(); // etwa einmal in der Stunde
   entwurfMerken(); // ist kein Fenster mehr offen, wird der Merkzettel spätestens jetzt leer
   sicher(nachholen)();
-  if (!document.querySelector("dialog[open]")) kopfZeigen(); // nach Mitternacht wird aus "Heute" von selbst "Gestern"
+  if (!oberstesFenster()) kopfZeigen(); // nach Mitternacht wird aus "Heute" von selbst "Gestern"
 }, NACHSEHEN_ALLE_MS);
 
 sichtMessen();

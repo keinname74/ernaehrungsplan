@@ -272,6 +272,20 @@ export function grenzenSetzen(tageswerte, ab) {
   return schreiben(["grenzen"], ({ grenzen }) => antwortAuf(grenzen.put({ ab, ...tageswerte })));
 }
 
+/**
+ * Alle drei in einem Zug, gültig ab dem Tag `ab`. Was sich nicht geändert hat, wird nicht noch einmal
+ * gespeichert. kcal ist null, solange es noch kein Kalorienziel gibt.
+ */
+export function tageszieleSetzen(kcal, anteile, tageswerte, ab) {
+  return schreiben(["ziele", "makro_anteile", "grenzen"], async (tabellen) => {
+    const bisher = await zieleAus(tabellen, ab);
+    const anders = (neu, alt) => Object.keys(neu).some((feld) => neu[feld] !== alt[feld]);
+    if (kcal !== null && kcal !== bisher.kalorienziel) await antwortAuf(tabellen.ziele.put({ ab, kcal }));
+    if (anders(anteile, bisher.anteile)) await antwortAuf(tabellen.makro_anteile.put({ ab, ...anteile }));
+    if (anders(tageswerte, bisher.grenzen)) await antwortAuf(tabellen.grenzen.put({ ab, ...tageswerte }));
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Mahlzeiten
 // ---------------------------------------------------------------------------

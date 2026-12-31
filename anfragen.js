@@ -119,26 +119,47 @@ async function mahlzeitEntfernen(nummer, daten) {
   }
 }
 
-/** Ersteinrichtung: Kalorienziel und Verteilung zusammen. Fehler aus beiden Teilen werden zusammen gemeldet. */
-async function einrichten(daten) {
-  if (daten.spaeter === true) {
-    await speicher.einrichten(null, null, heute(), new Date().toISOString());
-    return { ok: true };
-  }
+/** Führt mehrere Prüfungen aus und meldet alle Fehler zusammen. Ergebnis: was jede Prüfung geliefert hat. */
+function zusammenPruefen(...pruefungen) {
   const fehler = {};
-  const pruefen = (aufgabe) => {
+  const ergebnisse = pruefungen.map((pruefung) => {
     try {
-      return aufgabe();
+      return pruefung();
     } catch (einzelfehler) {
       if (!(einzelfehler instanceof Eingabefehler)) throw einzelfehler;
       Object.assign(fehler, einzelfehler.felder);
       return null;
     }
-  };
-  const kcal = pruefen(() => rechnen.kalorienzielPruefen(daten.kcal));
-  const anteile = pruefen(() => rechnen.anteilePruefen(daten));
+  });
   if (Object.keys(fehler).length > 0) throw new Eingabefehler(fehler);
+  return ergebnisse;
+}
+
+/** Ersteinrichtung: Kalorienziel und Verteilung zusammen. */
+async function einrichten(daten) {
+  if (daten.spaeter === true) {
+    await speicher.einrichten(null, null, heute(), new Date().toISOString());
+    return { ok: true };
+  }
+  const [kcal, anteile] = zusammenPruefen(
+    () => rechnen.kalorienzielPruefen(daten.kcal),
+    () => rechnen.anteilePruefen(daten)
+  );
   await speicher.einrichten(kcal, anteile, heute(), new Date().toISOString());
+  return { ok: true };
+}
+
+/** Die Seite "Tagesziele": Kalorienziel, Verteilung und die beiden Tageswerte. Stimmt etwas nicht, bleibt alles, wie es war. */
+async function tageszieleSpeichern(daten) {
+  const ab = heute();
+  // Gibt es noch gar kein Kalorienziel, darf das Feld leer bleiben. So lassen sich die anderen Werte trotzdem ändern.
+  const ohneZiel = daten.kcal === "" && (await speicher.zieleFuer(ab)).kalorienziel === null;
+  const [kcal, anteile, grenzen] = zusammenPruefen(
+    () => (ohneZiel ? null : rechnen.kalorienzielPruefen(daten.kcal)),
+    () => rechnen.anteilePruefen(daten),
+    () => rechnen.grenzenPruefen(daten)
+  );
+  await speicher.tageszieleSetzen(kcal, anteile, grenzen, ab);
   return { ok: true };
 }
 
@@ -249,6 +270,8 @@ const WEGE = [
     const { kalorienziel, anteile, grenzen } = await speicher.zieleFuer(jetzt);
     return { heute: jetzt, ...rechnen.einstellungenAnsicht(kalorienziel, anteile, grenzen) };
   }],
+  ["PUT", /^\/api\/tagesziele$/, tageszieleSpeichern],
+  // Dasselbe einzeln. "Ziel ändern" im Bereich "Tag" ändert nur das Kalorienziel.
   ["PUT", /^\/api\/kalorienziel$/, async (daten) => {
     const [kcal, ab] = [rechnen.kalorienzielPruefen(daten.kcal), heute()];
     await speicher.zielSetzen(kcal, ab);

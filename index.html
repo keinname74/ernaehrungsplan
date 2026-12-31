@@ -178,131 +178,38 @@
         <div class="tafel liste" id="lm-liste"></div>
       </section>
 
-      <!-- Bereich "Einstellungen": Kalorienziel, Verteilung auf die Makros, Tageswerte, Backup und Schlüssel -->
+      <!-- Bereich "Einstellungen": eine kurze Liste. Jeder Punkt öffnet seine Seite, am Handy über den ganzen
+           Bildschirm, am Rechner rechts neben der Liste. Grau steht dahinter, was gerade gilt. -->
       <section id="seite-einstellungen" hidden>
         <div class="einstellungen">
-          <section class="tafel" aria-labelledby="es-titel-ziel">
-            <header class="tafelkopf">
-              <h2 id="es-titel-ziel">Kalorienziel</h2>
-              <button type="button" class="knopf klein" id="es-ziel-aendern">Ziel ändern</button>
-            </header>
-            <p class="einstellung-wert" id="es-ziel"></p>
-          </section>
-
-          <section class="tafel" aria-labelledby="es-titel-makros">
-            <h2 id="es-titel-makros">Makro-Ziele</h2>
-            <p class="hinweis einstellung-text">So verteilen sich die Kalorien deines Ziels auf Kohlenhydrate, Eiweiß und Fett. Zusammen müssen es genau 100 % sein. Standard sind 50, 30 und 20 %.</p>
-            <form id="ma-formular" novalidate>
-              <div class="feldraster drei">
-                <div class="feld">
-                  <label for="ma-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</label>
-                  <div class="mit-einheit">
-                    <input type="text" inputmode="decimal" id="ma-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="ma-gramm-kohlenhydrate ma-fehler-kohlenhydrate">
-                    <span class="einheit">%</span>
-                  </div>
-                  <p class="hinweis" id="ma-gramm-kohlenhydrate"></p>
-                  <p class="fehler" id="ma-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
-                </div>
-                <div class="feld">
-                  <label for="ma-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</label>
-                  <div class="mit-einheit">
-                    <input type="text" inputmode="decimal" id="ma-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="ma-gramm-eiweiss ma-fehler-eiweiss">
-                    <span class="einheit">%</span>
-                  </div>
-                  <p class="hinweis" id="ma-gramm-eiweiss"></p>
-                  <p class="fehler" id="ma-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
-                </div>
-                <div class="feld">
-                  <label for="ma-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</label>
-                  <div class="mit-einheit">
-                    <input type="text" inputmode="decimal" id="ma-fett" name="fett" autocomplete="off" aria-describedby="ma-gramm-fett ma-fehler-fett">
-                    <span class="einheit">%</span>
-                  </div>
-                  <p class="hinweis" id="ma-gramm-fett"></p>
-                  <p class="fehler" id="ma-fehler-fett" data-fehler="fett" hidden></p>
-                </div>
-              </div>
-              <p class="hinweis einstellung-text" id="ma-ohne-ziel" hidden>Sobald du ein Kalorienziel eingegeben hast, steht bei jedem Wert auch das Ziel in Gramm.</p>
-              <p class="einstellung-summe" id="ma-summe" aria-live="polite"></p>
-              <p class="fehler" data-fehler="summe" hidden></p>
-              <p class="fehler" data-fehler="allgemein" hidden></p>
-              <div class="formular-knoepfe">
-                <button type="submit" class="knopf haupt" id="ma-speichern">Speichern</button>
-              </div>
-            </form>
-            <p class="hinweis einstellung-text">Eine Änderung gilt ab heute. Frühere Tage behalten ihre Ziele. Die gegessenen Kalorien zählt die App weiter aus den kcal-Werten der Lebensmittel und nicht aus den Makros. Kleine Abweichungen sind deshalb normal.</p>
-          </section>
-
-          <section class="tafel" aria-labelledby="es-titel-grenzen">
-            <h2 id="es-titel-grenzen">Zucker und Ballaststoffe</h2>
-            <p class="hinweis einstellung-text">Ein voller Balken unter „Nährwerte“ entspricht genau dem Wert, den du hier einträgst. Beide Werte hängen nicht vom Kalorienziel ab.</p>
-            <form id="gr-formular" novalidate>
-              <div class="feldraster zwei">
-                <div class="feld">
-                  <label for="gr-zucker"><span class="punkt zucker" aria-hidden="true"></span>Zucker pro Tag (maximal)</label>
-                  <div class="mit-einheit">
-                    <input type="text" inputmode="decimal" id="gr-zucker" name="zucker" autocomplete="off" aria-describedby="gr-tipp-zucker gr-fehler-zucker">
-                    <span class="einheit">g</span>
-                  </div>
-                  <p class="hinweis" id="gr-tipp-zucker">voreingestellt sind 90 g</p>
-                  <p class="fehler" id="gr-fehler-zucker" data-fehler="zucker" hidden></p>
-                </div>
-                <div class="feld">
-                  <label for="gr-ballaststoffe"><span class="punkt ballaststoffe" aria-hidden="true"></span>Ballaststoffe pro Tag</label>
-                  <div class="mit-einheit">
-                    <input type="text" inputmode="decimal" id="gr-ballaststoffe" name="ballaststoffe" autocomplete="off" aria-describedby="gr-tipp-ballaststoffe gr-fehler-ballaststoffe">
-                    <span class="einheit">g</span>
-                  </div>
-                  <p class="hinweis" id="gr-tipp-ballaststoffe">voreingestellt sind 30 g</p>
-                  <p class="fehler" id="gr-fehler-ballaststoffe" data-fehler="ballaststoffe" hidden></p>
-                </div>
-              </div>
-              <p class="fehler" data-fehler="allgemein" hidden></p>
-              <div class="formular-knoepfe">
-                <button type="submit" class="knopf haupt">Speichern</button>
-              </div>
-            </form>
-            <p class="hinweis einstellung-text">Eine Änderung gilt ab heute. Frühere Tage behalten, was damals galt.</p>
-          </section>
-
-          <section class="tafel" aria-labelledby="es-titel-backup">
-            <h2 id="es-titel-backup">Backup</h2>
-            <p class="hinweis einstellung-text">Deine Daten liegen nur auf diesem Gerät. Ein Backup ist eine Datei mit allen Lebensmitteln, Einträgen, Mahlzeiten und Zielen. Leg sie zum Beispiel in iCloud Drive ab. Dein Schlüssel ist nicht darin.</p>
-            <p class="einstellung-summe" id="bk-stand"></p>
-            <p class="fehler" id="bk-fehler" role="alert" hidden></p>
-            <div class="formular-knoepfe zwei-knoepfe">
-              <button type="button" class="knopf haupt" id="bk-speichern">Backup speichern</button>
-              <button type="button" class="knopf" id="bk-laden">Backup laden</button>
+          <nav class="es-liste" aria-label="Einstellungen">
+            <div class="es-gruppe">
+              <button type="button" class="es-punkt" data-unterseite="ziele">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                <span class="es-name">Tagesziele</span>
+                <span class="es-stand" id="es-ziel"></span>
+              </button>
+              <button type="button" class="es-punkt" data-unterseite="mahlzeiten">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4.2 3.8v4.3a3.6 3.6 0 0 0 7.2 0V3.8M7.8 3.8v16.4M19 20.2V3.8c-2.7 1.5-3.9 4.6-3.9 8.3 0 1.2.6 1.8 1.6 1.8H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="es-name">Mahlzeiten</span>
+                <span class="es-stand" id="es-mahlzeiten"></span>
+              </button>
             </div>
-            <input type="file" class="datei-eingabe" id="bk-datei" accept=".json,.txt,application/json,text/plain" tabindex="-1" aria-hidden="true">
-            <p class="hinweis" id="bk-dauerhaft"></p>
-          </section>
-
-          <section class="tafel" aria-labelledby="es-titel-schluessel">
-            <h2 id="es-titel-schluessel">Foto-Erkennung</h2>
-            <p class="hinweis einstellung-text">Fotos von Nährwerttabellen liest Claude von der Firma Anthropic. Dafür brauchst du einen eigenen Schlüssel von platform.claude.com. Er bleibt auf diesem Gerät und geht nur an Anthropic.</p>
-            <!-- Ein Schlüssel ist gespeichert: Zu sehen sind nur seine letzten vier Zeichen. -->
-            <div id="sl-da" hidden>
-              <p class="einstellung-summe" id="sl-verdeckt"></p>
-              <div class="formular-knoepfe">
-                <button type="button" class="knopf" id="sl-loeschen">Schlüssel löschen</button>
-              </div>
+            <div class="es-gruppe">
+              <button type="button" class="es-punkt" data-unterseite="foto">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M3.8 7.8h3.5l1.5-2.3h6.4l1.5 2.3h3.5v11.2H3.8z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                <span class="es-name">Foto-Erkennung</span>
+                <span class="es-stand" id="es-foto"></span>
+              </button>
+              <button type="button" class="es-punkt" data-unterseite="daten">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M12 3.8v10.4M8 10.4l4 3.8 4-3.8M4.3 14.5v3.2a2.5 2.5 0 0 0 2.5 2.5h10.4a2.5 2.5 0 0 0 2.5-2.5v-3.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="es-name">Daten und Backup</span>
+                <span class="es-stand" id="es-backup"></span>
+              </button>
             </div>
-            <form id="sl-formular" autocomplete="off" novalidate hidden>
-              <div class="feld">
-                <label for="sl-schluessel">Schlüssel</label>
-                <!-- Kein Passwortfeld: Sonst würde das iPhone anbieten, den Schlüssel in der iCloud zu speichern. -->
-                <input type="text" class="geheim" id="sl-schluessel" name="schluessel" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="sl-fehler">
-                <p class="fehler" id="sl-fehler" data-fehler="schluessel" hidden></p>
-              </div>
-              <p class="fehler" data-fehler="allgemein" hidden></p>
-              <div class="formular-knoepfe">
-                <button type="submit" class="knopf haupt">Speichern</button>
-              </div>
-            </form>
-          </section>
-
-          <p class="hinweis version" id="es-version"></p>
+          </nav>
+          <!-- Nur am Rechner: Hier steht die gewählte Seite. app.js holt sie von weiter unten und stellt sie zurück. -->
+          <div id="es-daneben"></div>
         </div>
       </section>
 
@@ -646,6 +553,168 @@
       </div>
       <div class="dialog-knoepfe">
         <button type="button" class="knopf haupt" data-schliessen>Fertig</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Drei Seiten aus den Einstellungen. Die vierte ist "Mahlzeiten bearbeiten" darüber. Am Rechner stehen alle
+       vier neben der Liste und sind dann kein eigenes Fenster. -->
+
+  <!-- Seite: Tagesziele. Ein Speichern gilt für alles zusammen. -->
+  <dialog id="dialog-ziele" class="seite" aria-labelledby="tz-titel">
+    <form id="tz-formular" novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
+        <h2 id="tz-titel" tabindex="-1" autofocus>Tagesziele</h2>
+        <button type="submit" class="kopf-ja">Speichern</button>
+      </header>
+      <div class="fensterinhalt">
+        <div class="innen">
+          <h3 class="angaben-titel" id="tz-block-kalorien">Kalorien</h3>
+          <div class="angaben" role="group" aria-labelledby="tz-block-kalorien">
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-kcal">Kalorienziel</label>
+                <p class="fehler" id="tz-fehler-kcal" data-fehler="kcal" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-kcal" name="kcal" autocomplete="off" placeholder="z. B. 2000" aria-describedby="tz-fehler-kcal">
+                <span class="einheit">kcal</span>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="angaben-titel" id="tz-block-makros">Makro-Verteilung</h3>
+          <div class="angaben makro-angaben" role="group" aria-labelledby="tz-block-makros">
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-kohlenhydrate"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</label>
+                <p class="fehler" id="tz-fehler-kohlenhydrate" data-fehler="kohlenhydrate" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-kohlenhydrate" name="kohlenhydrate" autocomplete="off" aria-describedby="tz-gramm-kohlenhydrate tz-fehler-kohlenhydrate">
+                <span class="einheit">%</span>
+              </div>
+              <span class="gramm" id="tz-gramm-kohlenhydrate"></span>
+            </div>
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-eiweiss"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</label>
+                <p class="fehler" id="tz-fehler-eiweiss" data-fehler="eiweiss" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-eiweiss" name="eiweiss" autocomplete="off" aria-describedby="tz-gramm-eiweiss tz-fehler-eiweiss">
+                <span class="einheit">%</span>
+              </div>
+              <span class="gramm" id="tz-gramm-eiweiss"></span>
+            </div>
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-fett"><span class="punkt fett" aria-hidden="true"></span>Fett</label>
+                <p class="fehler" id="tz-fehler-fett" data-fehler="fett" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-fett" name="fett" autocomplete="off" aria-describedby="tz-gramm-fett tz-fehler-fett">
+                <span class="einheit">%</span>
+              </div>
+              <span class="gramm" id="tz-gramm-fett"></span>
+            </div>
+          </div>
+          <p class="einstellung-summe" id="tz-summe" aria-live="polite"></p>
+          <p class="fehler" data-fehler="summe" hidden></p>
+
+          <h3 class="angaben-titel" id="tz-block-weitere">Weitere Werte</h3>
+          <div class="angaben" role="group" aria-labelledby="tz-block-weitere">
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-zucker">Zucker (maximal)</label>
+                <p class="fehler" id="tz-fehler-zucker" data-fehler="zucker" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-zucker" name="zucker" autocomplete="off" aria-describedby="tz-fehler-zucker">
+                <span class="einheit">g</span>
+              </div>
+            </div>
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-ballaststoffe">Ballaststoffe</label>
+                <p class="fehler" id="tz-fehler-ballaststoffe" data-fehler="ballaststoffe" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-ballaststoffe" name="ballaststoffe" autocomplete="off" aria-describedby="tz-fehler-ballaststoffe">
+                <span class="einheit">g</span>
+              </div>
+            </div>
+          </div>
+          <p class="hinweis angaben-fuss">Änderungen gelten ab heute.</p>
+          <p class="fehler" data-fehler="allgemein" hidden></p>
+        </div>
+      </div>
+      <div class="dialog-knoepfe">
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Seite: der Schlüssel für die Foto-Erkennung. Was hier getippt wird, merkt sich die App nie nebenbei. -->
+  <dialog id="dialog-schluessel" class="seite" data-ohne-entwurf aria-labelledby="sl-titel">
+    <form id="sl-formular" autocomplete="off" novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
+        <h2 id="sl-titel" tabindex="-1" autofocus>Foto-Erkennung</h2>
+        <button type="submit" class="kopf-ja">Speichern</button>
+      </header>
+      <div class="fensterinhalt">
+        <div class="innen">
+          <div class="angaben">
+            <!-- Ein Schlüssel ist gespeichert: Zu sehen sind nur seine letzten vier Zeichen. -->
+            <div class="feld" id="sl-da" hidden>
+              <span class="feld-titel">Gespeichert</span>
+              <span class="feld-wert" id="sl-verdeckt"></span>
+            </div>
+            <div class="feld feld-name">
+              <label for="sl-schluessel" id="sl-feld-titel">Schlüssel</label>
+              <!-- Kein Passwortfeld: Sonst würde das iPhone anbieten, den Schlüssel in der iCloud zu speichern. -->
+              <input type="text" class="geheim" id="sl-schluessel" name="schluessel" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="sl-fehler">
+              <p class="fehler" id="sl-fehler" data-fehler="schluessel" hidden></p>
+            </div>
+          </div>
+          <p class="fehler" data-fehler="allgemein" hidden></p>
+          <p class="hinweis angaben-fuss">Fotos von Nährwerttabellen liest Claude von der Firma Anthropic. Dafür brauchst du einen eigenen Schlüssel von platform.claude.com. Er bleibt auf diesem Gerät und geht nur an Anthropic.</p>
+          <button type="button" class="knopf es-knopf" id="sl-loeschen" hidden>Schlüssel löschen</button>
+        </div>
+      </div>
+      <div class="dialog-knoepfe">
+        <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Seite: Backup speichern und laden. Darunter steht, welche Version der App gerade läuft. -->
+  <dialog id="dialog-daten" class="seite" data-ohne-entwurf aria-labelledby="bk-titel">
+    <form novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
+        <h2 id="bk-titel" tabindex="-1" autofocus>Daten und Backup</h2>
+      </header>
+      <div class="fensterinhalt">
+        <div class="innen">
+          <div class="angaben">
+            <div class="feld">
+              <span class="feld-titel">Letztes Backup</span>
+              <span class="feld-wert" id="bk-stand"></span>
+            </div>
+          </div>
+          <div class="zwei-knoepfe">
+            <button type="button" class="knopf haupt" id="bk-speichern">Backup speichern</button>
+            <button type="button" class="knopf" id="bk-laden">Backup laden</button>
+          </div>
+          <p class="fehler" id="bk-fehler" role="alert" hidden></p>
+          <input type="file" class="datei-eingabe" id="bk-datei" accept=".json,.txt,application/json,text/plain" tabindex="-1" aria-hidden="true">
+          <p class="hinweis angaben-fuss">Deine Daten liegen nur auf diesem Gerät. Ein Backup ist eine Datei mit allen Lebensmitteln, Einträgen, Mahlzeiten und Zielen. Leg sie zum Beispiel in iCloud Drive ab. Dein Schlüssel ist nicht darin.</p>
+          <p class="hinweis angaben-fuss" id="bk-dauerhaft" hidden></p>
+          <p class="hinweis version" id="es-version"></p>
+        </div>
       </div>
     </form>
   </dialog>
