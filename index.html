@@ -86,24 +86,25 @@
       </div>
     </header>
 
-    <!-- Die vier Bereiche: am Handy als feste Leiste unten, am Rechner oben rechts. Der runde Plus-Knopf
-         gehört zum Bereich "Lebensmittel" und legt am Handy ein neues Lebensmittel an. -->
+    <!-- Die vier Bereiche: am Handy eine schwebende Leiste unten, am Rechner oben rechts. Jedes Zeichen gibt es leer und
+         ausgefüllt, ausgefüllt ist das des gewählten Bereichs. Der runde Plus-Knopf gehört zum Bereich "Lebensmittel"
+         und legt am Handy ein neues Lebensmittel an. -->
     <div class="leiste">
       <nav class="bereiche" aria-label="Bereiche">
         <button type="button" id="reiter-tag">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g class="leer-zeichen"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 10.5h16M8.5 3.5v4M15.5 3.5v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g><g class="voll-zeichen"><path d="M7 4.5h10a4 4 0 0 1 4 4v.8H3v-.8a4 4 0 0 1 4-4zM3 11.3h18V17a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z" fill="currentColor"/><path d="M8.5 3.5v2M15.5 3.5v2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
           <span>Tag</span>
         </button>
         <button type="button" id="reiter-naehrwerte">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M6 18.5v-4.5M12 18.5V6M18 18.5v-8.5" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g class="leer-zeichen"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1.5"/><rect x="10" y="4" width="4" height="16" rx="1.5"/><rect x="16" y="9" width="4" height="11" rx="1.5"/></g></g><g class="voll-zeichen"><g fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="13" width="4" height="7" rx="1.5"/><rect x="10" y="4" width="4" height="16" rx="1.5"/><rect x="16" y="9" width="4" height="11" rx="1.5"/></g></g></svg>
           <span>Nährwerte</span>
         </button>
         <button type="button" id="reiter-lebensmittel">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g class="leer-zeichen"><path d="M12 8.3c-1.2-.9-2.5-1.3-3.8-1.1C5.6 7.6 4 9.8 4 12.8c0 3.9 2.5 7.7 4.9 7.7 1.1 0 1.9-.6 3.1-.6s2 .6 3.1.6c2.4 0 4.9-3.8 4.9-7.7 0-3-1.6-5.2-4.2-5.6-1.3-.2-2.6.2-3.8 1.1zM12 8.1c0-2.2.9-3.8 2.8-4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g><g class="voll-zeichen"><path d="M12 8.3c-1.2-.9-2.5-1.3-3.8-1.1C5.6 7.6 4 9.8 4 12.8c0 3.9 2.5 7.7 4.9 7.7 1.1 0 1.9-.6 3.1-.6s2 .6 3.1.6c2.4 0 4.9-3.8 4.9-7.7 0-3-1.6-5.2-4.2-5.6-1.3-.2-2.6.2-3.8 1.1z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8.1c0-2.2.9-3.8 2.8-4.6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
           <span>Lebensmittel</span>
         </button>
         <button type="button" id="reiter-einstellungen">
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M5 8h8M17 8h2M5 16h2M11 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g class="leer-zeichen"><path d="M5 8h8M17 8h2M5 16h2M11 16h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="16" r="2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g><g class="voll-zeichen"><path d="M5 8h14M5 16h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="15" cy="8" r="3.4" fill="currentColor"/><circle cx="9" cy="16" r="3.4" fill="currentColor"/></g></svg>
           <span>Einstellungen</span>
         </button>
       </nav>
@@ -124,10 +125,7 @@
         <div class="tag">
           <div class="spalte">
             <section class="tafel kalorien" aria-labelledby="titel-kalorien">
-              <header class="tafelkopf">
-                <h2 id="titel-kalorien">Kalorien</h2>
-                <button type="button" class="knopf klein" id="ziel-aendern">Ziel ändern</button>
-              </header>
+              <h2 id="titel-kalorien">Kalorien</h2>
               <div id="kalorienziel"></div>
             </section>
 
@@ -174,6 +172,7 @@
             Neues Lebensmittel
           </button>
         </div>
+        <p class="basis-hinweis" id="lm-basis-hinweis" hidden>kcal pro 100 g, wenn nicht anders angegeben</p>
         <div class="tafel liste" id="lm-liste"></div>
       </section>
 
@@ -240,31 +239,28 @@
        class="flaeche"  eine Fläche von unten, direkt über der Tastatur: kurze Eingaben.
        ohne beides      ein kleines Fenster: Rückfragen. -->
 
-  <!-- Seite: Lebensmittel zu einer Mahlzeit hinzufügen -->
-  <dialog id="dialog-hinzufuegen" class="seite" aria-labelledby="hz-titel">
+  <!-- Seite: Lebensmittel zu einer Mahlzeit hinzufügen. Welche das ist, steht durch das angetippte Plus schon fest. Ihr
+       Name ist der Titel. -->
+  <dialog id="dialog-hinzufuegen" class="seite mit-namen" aria-labelledby="hz-titel">
     <form id="hz-formular" novalidate>
       <header class="fensterkopf" id="hz-kopf">
         <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
-        <h2 id="hz-titel" tabindex="-1" autofocus>Lebensmittel hinzufügen</h2>
+        <h2 id="hz-titel" tabindex="-1" autofocus></h2>
       </header>
       <div class="fensterinhalt" id="hz-inhalt">
         <div class="innen">
           <!-- Erscheint nur, wenn seit dem Öffnen dieses Fensters ein neuer Tag begonnen hat. -->
           <p class="hinweis" id="hz-tag" hidden></p>
 
-          <!-- Zur Auswahl stehen die eigenen Mahlzeiten. Die Mahlzeit, bei der das Plus
-               angetippt wurde, ist schon gewählt. -->
-          <fieldset class="auswahl" id="hz-mahlzeit">
-            <legend>Mahlzeit</legend>
-            <div class="pillen" id="hz-mahlzeiten"></div>
-            <p class="fehler" data-fehler="mahlzeit" hidden></p>
-          </fieldset>
-
           <div id="hz-schritt-suche" class="schritt">
-            <div class="feld hz-suchfeld">
-              <label for="hz-suche">Lebensmittel suchen</label>
-              <input type="search" id="hz-suche" autocomplete="off">
+            <div class="hz-suchfeld">
+              <label class="suche">
+                <span class="nur-vorlesen">Lebensmittel suchen</span>
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 16l4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <input type="search" id="hz-suche" placeholder="Lebensmittel suchen" autocomplete="off">
+              </label>
             </div>
+            <p class="basis-hinweis" id="hz-basis-hinweis" hidden>kcal pro 100 g, wenn nicht anders angegeben</p>
             <div class="trefferliste" id="hz-treffer"></div>
             <!-- Fehlt das Lebensmittel noch, lässt es sich gleich hier anlegen. Danach geht es mit der Menge weiter. -->
             <div class="hz-unten">
@@ -503,33 +499,6 @@
             <span class="einheit" id="mg-einheit">g</span>
           </div>
           <p class="fehler" id="mg-fehler-menge" data-fehler="menge" hidden></p>
-        </div>
-        <p class="fehler" data-fehler="allgemein" hidden></p>
-      </div>
-      <div class="dialog-knoepfe">
-        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
-        <button type="submit" class="knopf haupt">Speichern</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Fläche von unten: Kalorienziel eingeben oder ändern -->
-  <dialog id="dialog-ziel" class="flaeche" aria-labelledby="zl-titel">
-    <form id="zl-formular" novalidate>
-      <header class="fensterkopf">
-        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
-        <h2 id="zl-titel" tabindex="-1" autofocus>Kalorienziel</h2>
-        <button type="submit" class="kopf-ja">Speichern</button>
-      </header>
-      <div class="fensterinhalt">
-        <p class="hinweis" id="zl-text"></p>
-        <div class="feld">
-          <label for="zl-kcal">Tägliches Kalorienziel</label>
-          <div class="mit-einheit">
-            <input type="text" inputmode="decimal" id="zl-kcal" name="kcal" autocomplete="off" aria-describedby="zl-fehler-kcal">
-            <span class="einheit">kcal</span>
-          </div>
-          <p class="fehler" id="zl-fehler-kcal" data-fehler="kcal" hidden></p>
         </div>
         <p class="fehler" data-fehler="allgemein" hidden></p>
       </div>

@@ -50,6 +50,15 @@
   --schwebe: 0 6px 22px rgba(22, 22, 22, 0.14);
   --schleier: rgba(22, 22, 22, 0.45);
 
+  /* Die schwebende Leiste: leicht durchsichtig, mit feinem Rand. Ihre Schrift ist kräftiger als sonst, damit sie über
+     jedem Inhalt zu lesen ist. */
+  --glas: rgba(255, 255, 255, 0.72);
+  --glas-rand: rgba(22, 22, 22, 0.1);
+  --glas-schatten: 0 8px 26px rgba(22, 22, 22, 0.16), 0 1px 4px rgba(22, 22, 22, 0.06);
+  --glas-tinte: #4a4a46;
+  --glas-aktiv: #06703a;
+  --glas-aktiv-grund: rgba(10, 133, 72, 0.12);
+
   /* Knöpfe ohne Farbe nehmen den Ton der jeweils anderen Fläche, damit sie sich abheben. */
   --knopf-grund: var(--flaeche);
 
@@ -65,8 +74,11 @@
   --sicht-oben: 0px;
   --sicht-unten: 0px;
 
-  /* So hoch ist die feste Leiste am Handy, ohne den Rand darunter. */
-  --leiste: 62px;
+  /* Die Leiste schwebt knapp über dem Strich am unteren Rand. --leiste: So viel Platz braucht sie von dort bis zu
+     ihrer Oberkante. */
+  --leiste-hoch: 54px;
+  --leiste-unten: max(12px, min(21px, var(--rand-unten)));
+  --leiste: calc(var(--leiste-hoch) + var(--leiste-unten));
 }
 
 /* ---------- Farben: dunkel (eigene Töne, nicht einfach umgekehrt) ---------- */
@@ -102,6 +114,12 @@
     --beruehrt: rgba(255, 255, 255, 0.08);
     --schwebe: 0 6px 22px rgba(0, 0, 0, 0.55);
     --schleier: rgba(0, 0, 0, 0.62);
+    --glas: rgba(38, 38, 38, 0.7);
+    --glas-rand: rgba(255, 255, 255, 0.13);
+    --glas-schatten: 0 8px 26px rgba(0, 0, 0, 0.5);
+    --glas-tinte: #cfcfca;
+    --glas-aktiv: #35d485;
+    --glas-aktiv-grund: rgba(39, 200, 119, 0.17);
   }
 }
 
@@ -186,7 +204,7 @@ b { font-weight: 800; }
 .app {
   max-width: 1120px;
   margin: 0 auto;
-  padding: var(--rand-oben) max(16px, var(--rand-rechts)) calc(var(--leiste) + var(--rand-unten) + 86px) max(16px, var(--rand-links));
+  padding: var(--rand-oben) max(16px, var(--rand-rechts)) calc(var(--leiste) + 86px) max(16px, var(--rand-links));
 }
 
 /* ---------- Kopf: Überschrift, Datum, Blättern ---------- */
@@ -348,6 +366,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 
   .gestern:hover,
   .zeilenkopf:hover .name,
+  .zeilenkopf:hover .listen-name,
   .mahlzeit-kopf:hover .name,
   .mz-name:hover { text-decoration: underline; }
 }
@@ -364,14 +383,6 @@ input.datum-eingabe.sichtbar[type="date"] {
 .tafel h2 {
   font-size: 15px;
   font-weight: 700;
-}
-
-.tafelkopf {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
 }
 
 .spalte,
@@ -435,14 +446,10 @@ input.datum-eingabe.sichtbar[type="date"] {
 .gross .vorsatz { flex-basis: 100%; }
 
 .gross .zahl {
-  font-size: clamp(64px, 21vw, 88px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.045em;
 }
-
-/* Ab fünf Ziffern etwas kleiner, damit die Zahl in die Kachel passt */
-.gross.lang .zahl { font-size: clamp(44px, 14vw, 62px); }
 
 .gross .einheit {
   color: var(--tinte-2);
@@ -450,7 +457,45 @@ input.datum-eingabe.sichtbar[type="date"] {
   font-weight: 600;
 }
 
+/* In der Karte unter "Tag" ist sie die größte Zahl der Seite, braucht aber wenig Platz. Ihre Ziffern sind verschieden
+   breit, sonst bliebe hinter einer 1 eine Lücke. Sie bringen links etwas Luft mit. Die gleicht der Außenabstand aus:
+   So beginnt die Zahl genau unter dem Wort "Kalorien". */
+.kalorien { padding-bottom: 20.4px; } /* so ist unter dem Text genau so viel Platz wie in der Makro-Karte */
+
+.kalorien .gross {
+  gap: 0 8px;
+  margin: 3px 0 11px;
+}
+
+.kalorien .gross .zahl {
+  margin-left: -0.028em;
+  font-size: clamp(38px, 12.6vw, 53px);
+  font-variant-numeric: proportional-nums;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+}
+
+.kalorien .gross .einheit { font-size: 16px; }
+
 .kalorien .hinweis { margin-top: -4px; }
+
+/* Ist noch kein Ziel eingestellt: der Weg zu den Tageszielen. Zum Antippen ist er höher als sein Text. */
+.ziel-festlegen {
+  display: block;
+  margin: -12px 0 -11px;
+  padding: 11px 0;
+  border: 0;
+  background: transparent;
+  color: var(--akzent);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.ziel-festlegen:focus-visible {
+  border-radius: 10px;
+  outline-offset: -4px;
+}
 
 /* Balken: Der leere Teil ist ein blasser Ton derselben Farbe. */
 .balken {
@@ -459,8 +504,6 @@ input.datum-eingabe.sichtbar[type="date"] {
   background: var(--farbe-spur, var(--akzent-spur));
   overflow: hidden;
 }
-
-.balken.dick { height: 16px; }
 
 .fuellung {
   display: block;
@@ -485,15 +528,13 @@ input.datum-eingabe.sichtbar[type="date"] {
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 12px;
-  margin-top: 12px;
+  margin-top: 9px;
   color: var(--tinte-2);
-  font-size: 14px;
+  font-size: 13px;
 }
 
-.kalorien-fuss b { color: var(--tinte); }
-
 /* ---------- Makros: drei Spalten nebeneinander ---------- */
-.makros { padding-bottom: 21px; } /* so ist unter dem Text genau so viel Platz wie in der Kalorien-Karte */
+.makros { padding-bottom: 21px; }
 
 .makros h2 { margin-bottom: 14px; }
 
@@ -713,7 +754,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 .zeilenkopf {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(2.6rem, auto) 12px;
+  grid-template-columns: minmax(0, 1fr) auto 12px;
   align-items: baseline;
   column-gap: 12px;
   width: 100%;
@@ -824,19 +865,10 @@ input.datum-eingabe.sichtbar[type="date"] {
   white-space: nowrap;
 }
 
+/* In einer Mahlzeit ist nur ihre Summe fett. */
 .zeilenkopf .kcal {
-  font-weight: 800;
   text-align: right;
   white-space: nowrap;
-}
-
-/* In einer Mahlzeit ist nur ihre Summe fett. */
-.zeilenkopf.eintrag .kcal { font-weight: 500; }
-
-.kcal .einheit-klein {
-  color: var(--tinte-2);
-  font-size: 13px;
-  font-weight: 600;
 }
 
 /* Der kleine Pfeil zeigt nach unten, aufgeklappt nach oben. */
@@ -924,12 +956,13 @@ input.datum-eingabe.sichtbar[type="date"] {
 /* ---------- Bereich "Nährwerte": eine ruhige Tabelle mit dünnen Balken ---------- */
 /* Alle sechs Zeilen passen auf einen Handy-Bildschirm, und bis zur Leiste unten bleibt Luft. */
 .naehrwerte {
-  /* Die Kopfzeile und jede Zeile haben dieselben festen Spalten. Nur so stehen die Zahlen genau untereinander. */
-  --nw-spalten: minmax(0, 1fr) 59px 42px 54px 9px;
+  /* Die Kopfzeile und jede Zeile haben dieselben festen Spalten. Nur so stehen die Zahlen genau untereinander. Die
+     drei Zahlen haben gleich breite Spalten, damit ihre Abstände gleichmäßig sind. */
+  --nw-spalten: minmax(0, 1fr) repeat(3, 50px) 9px;
   --nw-abstand: 9px;
   position: relative;
   max-width: 680px;
-  padding: 18px 18px 26px;
+  padding: 18px 18px 24px;
 }
 
 .naehrwerte > div > .hinweis { padding-bottom: 14px; }
@@ -968,9 +1001,9 @@ input.datum-eingabe.sichtbar[type="date"] {
 .nw-kopf {
   grid-template-areas: "name gegessen ziel uebrig pfeil" "balken balken balken balken balken";
   align-items: baseline;
-  row-gap: 13px;
+  row-gap: 5px; /* Der Balken gehört klar zu der Zeile über ihm. */
   width: 100%;
-  padding: 20px 0 0;
+  padding: 18px 0 0;
   border: 0;
   background: transparent;
   line-height: 24px; /* gilt für jede Schriftgröße, so sind alle Zeilen gleich hoch */
@@ -992,7 +1025,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 .nw-name { grid-area: name; }
 
 .nw-titel {
-  font-weight: 700;
+  font-weight: 550;
   letter-spacing: -0.01em;
 }
 
@@ -1010,26 +1043,16 @@ input.datum-eingabe.sichtbar[type="date"] {
   line-height: 1.3;
 }
 
+/* Alle drei Zahlen sehen gleich aus. */
 .nw-zahl {
   color: var(--tinte-2);
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
 }
 
 .nw-gegessen { grid-area: gegessen; }
 .nw-ziel { grid-area: ziel; }
-
-/* Was übrig ist, zählt am meisten: größer, fett und in der Farbe des Textes */
-.nw-uebrig {
-  grid-area: uebrig;
-  color: var(--tinte);
-  font-size: 18px;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-}
-
-.nw-uebrig.lang { font-size: 14px; }
+.nw-uebrig { grid-area: uebrig; }
 
 /* Über dem Ziel. Das Minus sagt dasselbe, die Farbe ist also nie der einzige Hinweis. */
 .nw-uebrig.ueber { color: var(--fehler); }
@@ -1037,6 +1060,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 .nw-uebrig svg {
   display: inline-block;
   margin: 0 -2px -3px 0;
+  color: var(--tinte);
 }
 
 .balken.duenn {
@@ -1050,8 +1074,8 @@ input.datum-eingabe.sichtbar[type="date"] {
 /* Schmale Handys: Die Zahlen rücken zusammen, damit jeder Name mit seiner Einheit in eine Zeile passt. */
 @media (max-width: 389px) {
   .naehrwerte {
-    --nw-spalten: minmax(0, 1fr) 46px 38px 55px 8px;
-    --nw-abstand: 7px;
+    --nw-spalten: minmax(0, 1fr) repeat(3, 46px) 8px;
+    --nw-abstand: 8px;
     padding-left: 16px;
     padding-right: 16px;
   }
@@ -1059,7 +1083,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 @media (max-width: 369px) {
   .naehrwerte {
-    --nw-spalten: minmax(0, 1fr) 38px 34px 49px 8px;
+    --nw-spalten: minmax(0, 1fr) repeat(3, 41px) 8px;
     --nw-abstand: 5px;
     padding-left: 14px;
     padding-right: 14px;
@@ -1067,13 +1091,12 @@ input.datum-eingabe.sichtbar[type="date"] {
 
   .nw-titel { font-size: 15px; }
   .nw-zahl { font-size: 14px; }
-  .nw-uebrig { font-size: 16px; }
 }
 
 /* Ist genug Platz, stehen die Zahlen weiter auseinander. */
 @media (min-width: 560px) {
   .naehrwerte {
-    --nw-spalten: minmax(0, 1fr) 76px 68px 78px 12px;
+    --nw-spalten: minmax(0, 1fr) repeat(3, 74px) 12px;
     --nw-abstand: 16px;
     padding: 22px 26px 32px;
   }
@@ -1130,6 +1153,33 @@ input.datum-eingabe.sichtbar[type="date"] {
 .suche input[type="search"] {
   padding-left: 46px;
   border-radius: 999px;
+}
+
+/* Beide Listen mit Lebensmitteln: Der Name fällt auf, alles andere ist klein und grau. */
+.listen-name {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.basis-kurz {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.listen-kcal {
+  color: var(--tinte-2);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Steht einmal über der Liste. */
+.basis-hinweis {
+  padding: 0 4px 8px;
+  color: var(--tinte-2);
+  font-size: 13px;
 }
 
 .liste { padding: 6px 16px 6px 20px; }
@@ -1948,16 +1998,27 @@ dialog h2:focus { outline: none; }
   outline-offset: -3px;
 }
 
-.treffer-name {
+.trefferliste .leer { padding: 13px 0; }
+
+/* Nichts gefunden: Was gesucht wurde, lässt sich gleich anlegen. */
+.treffer.neu-anlegen {
+  justify-content: flex-start;
+  color: var(--akzent);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.treffer-info {
-  flex: 0 0 auto;
-  color: var(--tinte-2);
-  font-size: 14px;
-  white-space: nowrap;
+/* Die Suche beim Hinzufügen: niedrig und ohne Rahmen */
+.hz-suchfeld { padding-bottom: 10px; }
+
+.hz-suchfeld svg { left: 12px; }
+
+.hz-suchfeld input[type="search"] {
+  min-height: 40px;
+  padding: 0 12px 0 38px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--knopf-grund);
 }
 
 .gewaehlt {
@@ -2219,27 +2280,52 @@ dialog h2:focus { outline: none; }
 .ef-hinweis { margin-top: 16px; }
 
 /* ---------- Unten: Bereiche und Plus-Knopf, in Reichweite des Daumens ---------- */
+/* Die Leiste schwebt als längliche Form über dem Inhalt. Beim Scrollen scheint er verschwommen durch. */
 .leiste {
   position: fixed;
   z-index: 5;
-  left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: min(100% - 24px, 520px);
-  transform: translateX(-50%);
+  right: max(20px, var(--rand-rechts));
+  bottom: var(--leiste-unten);
+  left: max(20px, var(--rand-links));
+  max-width: 440px;
+  margin: 0 auto;
 }
 
 .bereiche {
-  flex: 1;
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 6px;
-  border: 1px solid var(--linie);
+  height: var(--leiste-hoch);
+  padding: 4px;
   border-radius: 999px;
-  background: var(--flaeche);
-  box-shadow: var(--schwebe);
+  background: var(--glas);
+  box-shadow: 0 0 0 0.5px var(--glas-rand), var(--glas-schatten);
+  -webkit-backdrop-filter: blur(20px) saturate(1.8);
+  backdrop-filter: blur(20px) saturate(1.8);
+}
+
+/* Die Fläche hinter dem gewählten Bereich. Beim Wechseln gleitet sie zum neuen. */
+.bereiche::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc((100% - 8px) / 4);
+  border-radius: 999px;
+  background: var(--glas-aktiv-grund);
+  transform: translateX(calc(var(--stelle, 0) * 100%));
+  transition: transform 300ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+[data-seite="naehrwerte"] .bereiche { --stelle: 1; }
+[data-seite="lebensmittel"] .bereiche { --stelle: 2; }
+[data-seite="einstellungen"] .bereiche { --stelle: 3; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bereiche::before { transition: none; }
 }
 
 .bereiche button {
@@ -2247,26 +2333,31 @@ dialog h2:focus { outline: none; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
-  padding: 7px 2px 6px;
+  gap: 2px;
+  min-width: 0;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--tinte-2);
-  font-size: 11.5px;
+  color: var(--glas-tinte);
+  font-size: 10.5px;
   font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
 }
 
-/* Der gewählte Bereich ist hinterlegt und dunkler beschriftet. */
-.bereiche button[aria-current="page"] {
-  background: var(--grund);
-  color: var(--tinte);
-}
+/* Der gewählte Bereich ist grün, und sein Zeichen ist ausgefüllt. */
+.bereiche button[aria-current="page"] { color: var(--glas-aktiv); }
+
+.voll-zeichen,
+[aria-current="page"] .leer-zeichen { display: none; }
+
+[aria-current="page"] .voll-zeichen { display: inline; }
 
 .hinzu {
   display: grid;
   place-items: center;
-  flex: 0 0 auto;
   width: 58px;
   height: 58px;
   padding: 0;
@@ -2282,7 +2373,7 @@ dialog h2:focus { outline: none; }
   position: fixed;
   z-index: 20;
   left: 50%;
-  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px);
+  bottom: calc(var(--leiste) + 12px);
   width: max-content;
   max-width: min(100% - 32px, 480px);
   padding: 12px 18px;
@@ -2358,49 +2449,38 @@ dialog h2:focus { outline: none; }
     background: var(--grund);
   }
 
-  /* Die vier Bereiche: eine feste Leiste bis an den unteren Rand. Ihre Knöpfe enden über dem Strich. */
   .leiste {
-    left: 0;
-    right: 0;
-    bottom: 0;
-    display: block;
-    width: auto;
-    padding: 5px max(8px, var(--rand-rechts)) max(5px, var(--rand-unten)) max(8px, var(--rand-links));
-    border-top: 1px solid var(--linie);
-    background: var(--flaeche);
-    transform: none;
     touch-action: none; /* rutscht der Finger beim Tippen etwas, bleibt die Seite dahinter stehen */
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
   }
 
-  .bereiche {
-    gap: 4px;
-    max-width: 520px;
-    margin: 0 auto;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
+  /* Ein- und ausgeblendet werden die Teile und nicht ihr Behälter: Sonst wäre der Inhalt dahinter solange scharf. */
+  .leiste > * { transition: opacity 160ms ease-out; }
+
+  /* Mit offener Tastatur, unter ganzen Seiten und hinter Flächen von unten ist die Leiste nicht zu sehen. */
+  .tastatur .leiste,
+  body:has(dialog.seite[open], dialog.flaeche[open]) .leiste {
+    visibility: hidden;
+    transition: visibility 0s 120ms;
   }
 
-  .bereiche button {
-    min-height: 50px;
-    border-radius: 16px;
+  .tastatur .leiste > *,
+  body:has(dialog.seite[open], dialog.flaeche[open]) .leiste > * {
+    opacity: 0;
+    transition: opacity 120ms ease-in;
   }
 
   /* Der runde Plus-Knopf schwebt rechts über der Leiste. */
   .hinzu {
     position: absolute;
-    right: max(16px, var(--rand-rechts));
+    right: 0;
     bottom: calc(100% + 14px);
   }
 
-  .meldung { bottom: calc(var(--leiste) + var(--rand-unten) + 14px); }
-
-  body[data-seite="lebensmittel"] .meldung { bottom: calc(var(--leiste) + var(--rand-unten) + 86px); }
+  /* Im Bereich "Lebensmittel" steht die Meldung über dem Plus. */
+  body[data-seite="lebensmittel"] .meldung { bottom: calc(var(--leiste) + 86px); }
 
   /* Auf einer ganzen Seite gibt es die Leiste nicht. */
   body .seite .meldung { bottom: calc(var(--sicht-unten) + var(--rand-unten) + 16px); }
@@ -2580,8 +2660,8 @@ dialog h2:focus { outline: none; }
   .innen > .mit-backup { padding: 0 4px; }
 
   /* Lebensmittel auswählen: Die Suche bleibt oben stehen, "Neues Lebensmittel" unten beim Daumen. */
-  #hz-mahlzeit { margin-top: 0; }
-  #hz-tag:not([hidden]) + #hz-mahlzeit { margin-top: 14px; }
+  #hz-inhalt .innen { padding-top: 0; }
+  #hz-tag { margin-top: 12px; }
 
   #hz-schritt-suche {
     display: flex;
@@ -2593,10 +2673,12 @@ dialog h2:focus { outline: none; }
     position: sticky;
     z-index: 1;
     top: 0;
-    margin: 6px 0 0;
-    padding: 10px 0;
+    padding: 12px 0 10px;
     background: var(--grund);
   }
+
+  /* Ist sie aktiv, zeigt das nur eine feine grüne Linie. */
+  .hz-suchfeld input[type="search"]:focus { box-shadow: inset 0 0 0 1px var(--akzent); }
 
   .trefferliste {
     max-height: none;
@@ -2902,7 +2984,7 @@ dialog h2:focus { outline: none; }
     grid-column: 1 / -1;
   }
 
-  .bereiche button { font-size: 10px; }
+  .bereiche button { font-size: 9.5px; }
 
   .hinzu {
     width: 52px;
@@ -2991,20 +3073,36 @@ dialog h2:focus { outline: none; }
     grid-area: leiste;
     position: static;
     align-self: center;
-    width: auto;
-    transform: none;
+    max-width: none;
+    margin: 0;
   }
 
   .bereiche {
     grid-template-columns: repeat(4, auto);
+    height: auto;
+    padding: 6px;
+    border: 1px solid var(--linie);
+    background: var(--flaeche);
     box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
+
+  .bereiche::before { display: none; }
 
   .bereiche button {
     flex-direction: row;
     gap: 7px;
     padding: 9px 15px 9px 12px;
+    color: var(--tinte-2);
     font-size: 14px;
+    line-height: inherit;
+    letter-spacing: 0;
+  }
+
+  .bereiche button[aria-current="page"] {
+    background: var(--grund);
+    color: var(--tinte);
   }
 
   .hinzu { display: none; }
@@ -3064,8 +3162,6 @@ dialog h2:focus { outline: none; }
   }
 
   .daneben .dialog-knoepfe:not(:has([type="submit"]:not([hidden]))) { display: none; }
-
-  .zeilenkopf { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto) 12px; }
 
   .zeilenkopf.eintrag { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto); }
 

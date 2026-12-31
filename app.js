@@ -775,7 +775,7 @@ function balken(schluessel, anteil, eigenschaften) {
   return el(
     "div",
     {
-      klasse: `balken${eigenschaften.dick ? " dick" : ""}${eigenschaften.ueber ? " ueber" : ""}`,
+      klasse: `balken${eigenschaften.ueber ? " ueber" : ""}`,
       role: "progressbar",
       "aria-label": eigenschaften.name,
       "aria-valuemin": "0",
@@ -810,14 +810,21 @@ function werteListe(werte) {
   );
 }
 
-/** Die kcal-Zahl am Ende einer Zeile. Vorleseprogramme hören die Einheit immer dazu. */
-function kcalFeld(text, einheitZeigen) {
-  return el(
-    "span",
-    { klasse: "kcal" },
-    text,
-    el("span", { klasse: einheitZeigen ? "einheit-klein" : "nur-vorlesen", text: " kcal" })
-  );
+/** Die kcal-Zahl am Ende einer Zeile. Vorleseprogramme hören die Einheit dazu. */
+function kcalFeld(text) {
+  return el("span", { klasse: "kcal" }, text, el("span", { klasse: "nur-vorlesen", text: " kcal" }));
+}
+
+// Fast alle Lebensmittel gelten pro 100 g. Das steht einmal über der Liste, und nur bei den anderen steht es dabei.
+const BASIS_KURZ = { stueck: "Stück", "100ml": "100 ml" };
+
+/** Ein Lebensmittel in einer Liste: der Name, klein dahinter vielleicht "Stück" oder "100 ml", rechts grau die kcal. */
+function listenZeile(lebensmittel) {
+  const kurz = BASIS_KURZ[lebensmittel.basis];
+  return [
+    el("span", { klasse: "listen-name" }, lebensmittel.name, kurz && " ", kurz && el("span", { klasse: "basis-kurz", text: kurz })),
+    el("span", { klasse: "listen-kcal", text: `${lebensmittel.werte.kcal === null ? "?" : lebensmittel.werte.kcal} kcal` }),
+  ];
 }
 
 const offen = new Set(); // welche Zeilen gerade aufgeklappt sind
@@ -962,13 +969,11 @@ function tagNichtGeladen(datum) {
 
 // ----- Kalorien: ganz oben und am größten steht, was übrig ist -----
 
-let zielStand = null; // was die App zuletzt zum Kalorienziel geliefert hat
-
 /** Die große Zahl mit dem, was davor und dahinter steht. */
 function grosseZahl(vorsatz, zahl, einheit) {
   return el(
     "p",
-    { klasse: `gross${zahl.length > 4 ? " lang" : ""}` },
+    { klasse: "gross" },
     vorsatz ? el("span", { klasse: "vorsatz", text: vorsatz }) : null,
     el("span", { klasse: "zahl", text: zahl }),
     el("span", { klasse: "einheit", text: einheit })
@@ -976,25 +981,22 @@ function grosseZahl(vorsatz, zahl, einheit) {
 }
 
 function kalorienzielZeigen(ziel) {
-  zielStand = ziel;
-  const knopf = $("ziel-aendern");
-  knopf.textContent = ziel.aktuelles_ziel ? "Ziel ändern" : "Ziel eingeben";
-  knopf.classList.toggle("haupt", !ziel.aktuelles_ziel);
-
   // Fehlt irgendwo ein kcal-Wert, zählt er nicht als 0: Die Summe ist dann unvollständig.
   const marke = () => (ziel.unvollstaendig ? el("span", { klasse: "marke", text: "unvollständig" }) : null);
 
   if (ziel.stand === "ohne_ziel") {
-    // Ohne Ziel steht hier, was gegessen wurde, und ein Hinweis statt einer 0.
+    // Ohne Ziel steht hier nur, was gegessen wurde, und der Weg zu den Tageszielen.
     const gegessen = ziel.unbekannt
       ? el("p", { klasse: "leer" }, "Gegessen: ", el("span", { klasse: "unbekannt", text: "unbekannt" }))
       : grosseZahl(ziel.unvollstaendig ? "mindestens" : "", ziel.gegessen, "kcal gegessen");
-    const text = ziel.tag_ist_vergangen
-      ? "Für diesen Tag gab es noch kein Kalorienziel."
-      : "Du hast noch kein Kalorienziel eingegeben. Mit einem Ziel siehst du hier, " +
-        "wie viele kcal an diesem Tag noch übrig sind.";
     $("kalorienziel").replaceChildren(
-      ...[gegessen, marke(), el("p", { klasse: "hinweis", text })].filter(Boolean)
+      ...[
+        gegessen,
+        marke(),
+        ziel.tag_ist_vergangen && el("p", { klasse: "hinweis", text: "Für diesen Tag gab es noch kein Kalorienziel." }),
+        !ziel.aktuelles_ziel &&
+          el("button", { type: "button", klasse: "ziel-festlegen", text: "Kalorienziel festlegen", onclick: sicher(zuDenTageszielen) }),
+      ].filter(Boolean)
     );
     return;
   }
@@ -1006,7 +1008,6 @@ function kalorienzielZeigen(ziel) {
   const gross = grosseZahl(vorsatz, ziel.betrag, ueber ? "kcal über dem Ziel" : "kcal übrig");
 
   const leiste = balken("kalorien", ziel.anteil, {
-    dick: true,
     ueber,
     name: "So viel vom Kalorienziel ist gegessen",
     ziel: ziel.ziel,
@@ -1018,40 +1019,23 @@ function kalorienzielZeigen(ziel) {
   if (ziel.unbekannt) {
     gegessen.append("Gegessen: ", el("span", { klasse: "unbekannt", text: "unbekannt" }));
   } else {
-    gegessen.append(ziel.unvollstaendig ? "mind. " : "", el("b", { text: ziel.gegessen }), " kcal gegessen");
+    gegessen.append(`${ziel.unvollstaendig ? "mind. " : ""}${ziel.gegessen} kcal gegessen`);
   }
   if (ziel.unvollstaendig) gegessen.append(" ", marke());
 
-  const fuss = el(
-    "p",
-    { klasse: "kalorien-fuss" },
-    gegessen,
-    el("span", {}, "Ziel ", el("b", { text: ziel.ziel }), " kcal")
-  );
+  const fuss = el("p", { klasse: "kalorien-fuss" }, gegessen, el("span", { text: `Ziel ${ziel.ziel} kcal` }));
   $("kalorienziel").replaceChildren(gross, leiste, fuss);
 }
 
-function zielOeffnen() {
-  const ziel = zielStand || {};
-  $("zl-titel").textContent = ziel.aktuelles_ziel ? "Kalorienziel ändern" : "Kalorienziel eingeben";
-  const tag = ziel.heute && istDatum(ziel.heute) ? `, ${datumLang(ziel.heute)}` : "";
-  $("zl-text").textContent = `Das Ziel gilt ab heute${tag}. Frühere Tage bleiben, wie sie sind.`;
-  fehlerLeeren($("zl-formular"));
-  $("zl-kcal").value = ziel.aktuelles_ziel || "";
-  fensterOeffnen($("dialog-ziel"), $("zl-kcal"));
-}
-
-beimAbsenden($("zl-formular"), async () => {
-  const antwort = await api("PUT", "/api/kalorienziel", { kcal: $("zl-kcal").value });
-  if (!antwort.ok) {
-    fehlerZeigen($("zl-formular"), antwort.inhalt);
-    return;
+/** Das Ziel stellt man bei den Tageszielen ein: am Handy eine Seite über "Tag", am Rechner im Bereich "Einstellungen". */
+async function zuDenTageszielen() {
+  if (AM_HANDY.matches) {
+    await unterseiteOeffnen("ziele");
+  } else {
+    unterseite = "ziele";
+    geheZu("einstellungen");
   }
-  $("dialog-ziel").close();
-  zeigeMeldung(`Kalorienziel gespeichert: ${antwort.inhalt.kcal} kcal, gültig ab heute.`);
-  await tagLaden();
-  await staendeLaden(); // damit das neue Ziel auch schon in den Einstellungen steht
-});
+}
 
 // ----- Makros: je Makro gegessen, Ziel und übrig -----
 
@@ -1117,7 +1101,7 @@ function makrosZeigen(makros, ziel) {
           ziel && ziel.tag_ist_vergangen
             ? "Für diesen Tag gab es noch kein Kalorienziel und deshalb auch keine Makro-Ziele."
             : "Die Ziele für Kohlenhydrate, Eiweiß und Fett werden aus deinem Kalorienziel berechnet. " +
-              "Gib dafür oben ein Kalorienziel ein.",
+              "Leg dafür oben ein Kalorienziel fest.",
       })
     );
   }
@@ -1449,6 +1433,7 @@ function mengenfeldBeschriften(vorsilbe, basis, einheit) {
 
 // ----- Lebensmittel zu einer Mahlzeit hinzufügen -----
 
+let hzMahlzeit = null; // die Mahlzeit, deren Plus angetippt wurde
 let hzLebensmittel = null;
 let hzTreffer = [];
 let hzUhr = null;
@@ -1462,18 +1447,16 @@ function hzTagZeigen() {
   $("hz-tag").hidden = !neuerTag;
 }
 
-/**
- * Öffnet das Fenster über das Plus einer Mahlzeit. Diese Mahlzeit ist schon
- * ausgewählt. Zur Auswahl stehen immer die eigenen Mahlzeiten.
- */
+/** Öffnet das Fenster über das Plus einer Mahlzeit. In diese Mahlzeit kommt, was hier gewählt wird. */
 function hinzufuegenOeffnen(mahlzeit) {
   const formular = $("hz-formular");
+  hzMahlzeit = mahlzeit;
+  $("hz-titel").textContent = mahlzeit.titel;
   hzDatum = zustand.datum;
   hzGeoeffnetAm = heute();
   hzTagZeigen();
-  $("hz-mahlzeiten").replaceChildren(...mahlzeitenPillen("mahlzeit", meineMahlzeiten(), mahlzeit.id));
   $("hz-suche").value = "";
-  $("hz-treffer").replaceChildren();
+  hzTrefferLeeren("");
   fehlerLeeren(formular);
   fensterOeffnen($("dialog-hinzufuegen"));
   hzSchritt(null);
@@ -1531,32 +1514,33 @@ async function hzSuchen() {
   }
   if (!hzLebensmittel) fehlerLeeren($("hz-formular"));
   hzTreffer = antwort.inhalt.lebensmittel || [];
-  if (hzTreffer.length === 0) {
-    const text = suche.trim()
-      ? `Kein Lebensmittel passt zu „${suche.trim()}“. Du kannst es gleich hier neu anlegen.`
-      : "Du hast noch keine Lebensmittel angelegt. Leg dein erstes gleich hier an.";
-    $("hz-treffer").replaceChildren(el("p", { klasse: "leer", text }));
-    return;
-  }
-  $("hz-treffer").replaceChildren(
-    ...hzTreffer.map((lebensmittel) =>
-      el(
-        "button",
-        { type: "button", klasse: "treffer", onclick: () => hzSchritt(lebensmittel) },
-        el("span", { klasse: "treffer-name", text: lebensmittel.name }),
-        el("span", {
-          klasse: "treffer-info",
-          text: `${lebensmittel.basis_text} · ${lebensmittel.werte.kcal} kcal`,
-        })
+  $("hz-basis-hinweis").hidden = hzTreffer.length === 0;
+  const name = suche.trim();
+  if (hzTreffer.length > 0) {
+    $("hz-treffer").replaceChildren(
+      ...hzTreffer.map((lebensmittel) =>
+        el("button", { type: "button", klasse: "treffer", onclick: () => hzSchritt(lebensmittel) }, ...listenZeile(lebensmittel))
       )
-    )
-  );
+    );
+  } else if (name) {
+    // Was gesucht wurde, lässt sich gleich anlegen. Der Name steht dann schon da.
+    const anlegen = () => lebensmittelFenster(null, true, name);
+    $("hz-treffer").replaceChildren(
+      el("p", { klasse: "leer", text: "Nichts gefunden" }),
+      el("button", { type: "button", klasse: "treffer neu-anlegen", text: `‚${name}‘ neu anlegen`, onclick: anlegen })
+    );
+  } else {
+    $("hz-treffer").replaceChildren(
+      el("p", { klasse: "leer", text: "Du hast noch keine Lebensmittel angelegt. Leg dein erstes gleich hier an." })
+    );
+  }
 }
 
 /** Schlägt die Suche fehl, bleiben keine Treffer einer früheren Suche stehen. */
 function hzTrefferLeeren(suche) {
   if ($("hz-suche").value !== suche) return;
   hzTreffer = [];
+  $("hz-basis-hinweis").hidden = true;
   $("hz-treffer").replaceChildren();
 }
 
@@ -1592,13 +1576,11 @@ beimAbsenden($("hz-formular"), async () => {
     return;
   }
   const antwort = await api("POST", `/api/tag/${hzDatum}/eintraege`, {
-    mahlzeit: gewaehlteMahlzeit($("hz-formular"), "mahlzeit"),
+    mahlzeit: hzMahlzeit.id,
     lebensmittel_id: hzLebensmittel.id,
     menge: $("hz-menge").value,
   });
   if (!antwort.ok) {
-    // Die Mahlzeiten stehen hinter der Fläche. Stimmt dort etwas nicht, muss sie erst weg.
-    if (AM_HANDY.matches && (antwort.inhalt.felder || {}).mahlzeit) hzSchritt(null);
     fehlerZeigen($("hz-formular"), antwort.inhalt);
     return;
   }
@@ -2138,7 +2120,7 @@ function naehrwerteZeigen(tag) {
         klasse: "hinweis",
         text: tag.kalorienziel.tag_ist_vergangen
           ? "Für diesen Tag gab es noch kein Kalorienziel."
-          : "Du hast noch kein Kalorienziel eingegeben. Eingeben kannst du es unter „Tag“ oder „Einstellungen“.",
+          : "Du hast noch kein Kalorienziel festgelegt. Das geht unter „Einstellungen“ bei „Tagesziele“.",
       })
     );
   }
@@ -2213,9 +2195,7 @@ function naehrwertUebrig(wert) {
       ? naehrwertZahl("übrig", "nw-uebrig", "?", "unbekannt")
       : naehrwertZahl("übrig", "nw-uebrig", "–", "ohne Ziel nicht bekannt");
   }
-  const ueber = wert.stand === "ueber" ? " ueber" : "";
-  const lang = wert.uebrig.length > 5 ? " lang" : ""; // sehr große Zahlen etwas kleiner, damit sie hineinpassen
-  return naehrwertZahl("übrig", `nw-uebrig${ueber}${lang}`, wert.uebrig);
+  return naehrwertZahl("übrig", wert.stand === "ueber" ? "nw-uebrig ueber" : "nw-uebrig", wert.uebrig);
 }
 
 /** Aufgeklappt: was jede Mahlzeit beigetragen hat, und bei welchen Lebensmitteln der Wert fehlt. */
@@ -2297,6 +2277,7 @@ async function lebensmittelLaden(still = false) {
   if (gezeigteSuche === suche && gezeigteListe === inhalt) return; // nichts Neues: Seite so lassen
   gezeigteSuche = suche;
   gezeigteListe = inhalt;
+  $("lm-basis-hinweis").hidden = liste.length === 0;
   if (liste.length === 0) {
     const text = suche.trim()
       ? `Kein Lebensmittel passt zu „${suche.trim()}“.`
@@ -2312,18 +2293,14 @@ function listeNichtGeladen(suche) {
   if ($("lm-suche").value !== suche || gezeigteSuche === suche) return;
   gezeigteSuche = null;
   gezeigteListe = "";
+  $("lm-basis-hinweis").hidden = true;
   $("lm-liste").replaceChildren(
     el("p", { klasse: "leer", text: "Die Liste konnte nicht geladen werden." })
   );
 }
 
-/** Ein Lebensmittel: Name, Bezug und kcal. Aufgeklappt alle Werte und die beiden Knöpfe. */
+/** Ein Lebensmittel: Name und kcal. Aufgeklappt alle Werte und die beiden Knöpfe. */
 function lebensmittelZeile(lebensmittel) {
-  const kopf = [
-    el("span", { klasse: "name", text: lebensmittel.name }),
-    el("span", { klasse: "menge", text: lebensmittel.basis_text }),
-    kcalFeld(lebensmittel.werte.kcal === null ? "?" : lebensmittel.werte.kcal, true),
-  ];
   const inhalt = [
     werteListe(lebensmittel.werte),
     el(
@@ -2345,7 +2322,7 @@ function lebensmittelZeile(lebensmittel) {
       })
     ),
   ];
-  return el("li", { klasse: "zeile" }, ...aufklappbar(`lm${lebensmittel.id}`, "zeilenkopf", kopf, inhalt));
+  return el("li", { klasse: "zeile" }, ...aufklappbar(`lm${lebensmittel.id}`, "zeilenkopf", listenZeile(lebensmittel), inhalt));
 }
 
 const WERTE_TITEL = {
@@ -2365,14 +2342,16 @@ let lmFuerMahlzeit = false;
 /**
  * Öffnet das Formular: leer für ein neues Lebensmittel oder gefüllt zum Bearbeiten.
  * fuerMahlzeit: Das Fenster "Lebensmittel hinzufügen" ist offen und wartet auf das neue Lebensmittel.
+ * name: So heißt das neue Lebensmittel schon, wenn vorher danach gesucht wurde.
  */
-function lebensmittelFenster(lebensmittel, fuerMahlzeit = false) {
+function lebensmittelFenster(lebensmittel, fuerMahlzeit = false, name = "") {
   const formular = $("lm-formular");
   lmBearbeiteId = lebensmittel ? lebensmittel.id : null;
   lmFuerMahlzeit = Boolean(fuerMahlzeit) && !lebensmittel;
   $("lm-dialog-titel").textContent = lebensmittel ? "Lebensmittel bearbeiten" : "Neues Lebensmittel";
   $("lm-hinweis-aendern").hidden = !lebensmittel;
   formular.reset();
+  formular.elements.name.value = name;
   fehlerLeeren(formular);
   fotoVergessen();
   $("lm-foto").hidden = Boolean(lebensmittel); // Fotos gibt es nur beim Anlegen
@@ -2883,6 +2862,7 @@ async function unterseiteGespeichert(fenster, text) {
   else fenster.close();
   zeigeMeldung(text);
   await einstellungenLaden();
+  if (zeigtTag()) await tagLaden(); // Die Tagesziele lassen sich auch von "Tag" aus öffnen.
   await vorausladen(); // damit "Tag" und "Nährwerte" es schon kennen
 }
 
@@ -3545,6 +3525,7 @@ function entwurfMerken() {
     datum: zustand.datum,
     unterseite,
     felder,
+    hzMahlzeit: hzMahlzeit && hzMahlzeit.id,
     hzLebensmittel: hzLebensmittel && hzLebensmittel.id,
     lmBearbeiteId,
     lmFuerMahlzeit,
@@ -3611,8 +3592,9 @@ async function entwurfOeffnen(entwurf) {
       for (const feld of MAKRO_FELDER) raeder[feld].drehenZu(Number(felder["dialog-raeder"][feld]));
     }
   }
-  if (felder["dialog-hinzufuegen"]) {
-    hinzufuegenOeffnen({ id: Number(felder["dialog-hinzufuegen"].mahlzeit) });
+  const hzZuletzt = tagStand && tagStand.mahlzeiten.find((mahlzeit) => mahlzeit.id === entwurf.hzMahlzeit);
+  if (felder["dialog-hinzufuegen"] && hzZuletzt) {
+    hinzufuegenOeffnen(hzZuletzt);
     hzGeoeffnetAm = entwurf.heute;
     hzTagZeigen();
     const gewaehlt = entwurf.hzLebensmittel ? await lebensmittelMit(entwurf.hzLebensmittel) : null;
@@ -3649,10 +3631,6 @@ async function entwurfOeffnen(entwurf) {
       fuellen("dialog-menge", ["menge"]);
       await mengeAnsehen();
     }
-  }
-  if (felder["dialog-ziel"]) {
-    zielOeffnen();
-    fuellen("dialog-ziel", ["kcal"]);
   }
   if (felder["dialog-mahlzeiten"]) await mahlzeitenOeffnen();
   if (felder["dialog-name"] && $("dialog-mahlzeiten").open) {
@@ -3743,7 +3721,7 @@ function feldFreihalten() {
   if (!document.documentElement.classList.contains("tastatur")) return;
   const inhalt = feld.closest(".fensterinhalt");
   if (inhalt) {
-    const zeile = (feld.closest(".feld") || feld).getBoundingClientRect();
+    const zeile = (feld.closest(".feld, .hz-suchfeld") || feld).getBoundingClientRect();
     const rahmen = inhalt.getBoundingClientRect();
     if (feld.type === "search") {
       inhalt.scrollTop += zeile.top - rahmen.top; // ganz nach oben, damit darunter Platz für die Treffer ist
@@ -3838,7 +3816,6 @@ $("tag-zurueck").addEventListener("click", () => geheZu(zustand.seite, verschieb
 $("tag-vor").addEventListener("click", () => geheZu(zustand.seite, verschieben(zustand.datum, 1)));
 $("tag-heute").addEventListener("click", () => geheZu(zustand.seite, heute()));
 $("tag-kopieren").addEventListener("click", () => kopierenOeffnen());
-$("ziel-aendern").addEventListener("click", zielOeffnen);
 
 // Das Menü zu den drei Punkten geht zu, sobald darin etwas gewählt oder daneben getippt wird. Es ist
 // zuerst dran (true), damit es schon weg ist, wenn sich das gewählte Fenster öffnet.
@@ -4056,6 +4033,9 @@ setInterval(() => {
   takte += 1;
   if (takte % 1200 === 0) fassungPruefen(); // etwa einmal in der Stunde
   entwurfMerken(); // ist kein Fenster mehr offen, wird der Merkzettel spätestens jetzt leer
+  // Ohne aktives Feld ist keine Tastatur offen. Hat das Gerät das nicht gemeldet, kommt die Leiste so trotzdem zurück.
+  const feld = document.activeElement;
+  if (!feld || feld.tagName !== "INPUT") sichtMessen();
   sicher(nachholen)();
   if (!oberstesFenster()) kopfZeigen(); // nach Mitternacht wird aus "Heute" von selbst "Gestern"
 }, NACHSEHEN_ALLE_MS);
