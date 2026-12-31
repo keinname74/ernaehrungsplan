@@ -319,6 +319,93 @@ async function zurueck(fenster) {
   else fenster.close();
 }
 
+/**
+ * Wie schnell der Finger zuletzt war: Pixel je Millisekunde, nach unten positiv. Es zählt die letzte
+ * Zehntelsekunde. `spur`: wann er wo war, je { zeit, ort }.
+ */
+function schwung(spur, jetzt) {
+  const zuletzt = spur.filter(({ zeit }) => jetzt - zeit < 100);
+  if (zuletzt.length < 2) return 0;
+  const [erstes, letztes] = [zuletzt[0], zuletzt[zuletzt.length - 1]];
+  return letztes.zeit > erstes.zeit ? (letztes.ort - erstes.ort) / (letztes.zeit - erstes.zeit) : 0;
+}
+
+const ZIEHEN_AB = 6; // Erst nach so vielen Pixeln folgt die Fläche dem Finger. Beim Antippen hält sie so still.
+const ZIEHEN_WEIT = 110; // Wird sie weiter heruntergezogen, geht sie zu ...
+const ZIEHEN_SCHNELL = 0.5; // ... und auch bei einem schnellen Wisch nach unten (Pixel je Millisekunde).
+const GLEITEN_MS = 200; // so lange gleitet sie danach hinaus oder zurück, siehe .gleitet in stil.css
+
+/** Eine Fläche, die sich mit dem Finger herunterziehen lässt. Losgelassen geht sie zu oder gleitet zurück. */
+function ziehbarMachen(fenster) {
+  const inhalt = fenster.querySelector(".fensterinhalt");
+  let zug = null; // solange ein Finger aufliegt, der ziehen könnte
+  let uhr = null; // läuft, solange die Fläche gleitet
+
+  const gleiten = (wohin, danach) => {
+    fenster.classList.add("gleitet");
+    fenster.style.transform = wohin;
+    uhr = setTimeout(danach, GLEITEN_MS);
+  };
+  const stillstehen = () => {
+    clearTimeout(uhr);
+    fenster.classList.remove("gleitet", "geht");
+    fenster.style.transform = "";
+  };
+
+  fenster.addEventListener(
+    "touchstart",
+    (ereignis) => {
+      if (zug && zug.weg > 0) gleiten("", stillstehen); // Ein zweiter Finger kam dazu: Dann gleitet sie zurück.
+      // Neben der Fläche, mit zwei Fingern und in einem Textfeld (dort setzt man den Cursor) wird nicht gezogen.
+      const [finger, zweiter] = ereignis.touches;
+      const geht = AM_HANDY.matches && !zweiter && ereignis.target !== fenster && ereignis.target.tagName !== "INPUT";
+      zug = geht ? { x: finger.clientX, y: finger.clientY, weg: 0, spur: [] } : null;
+    },
+    { passive: true }
+  );
+
+  fenster.addEventListener(
+    "touchmove",
+    (ereignis) => {
+      if (!zug) return;
+      const [finger] = ereignis.touches;
+      const weg = finger.clientY - zug.y;
+      if (zug.weg === 0) {
+        // Nach oben, zur Seite oder solange der Inhalt noch nicht wieder ganz oben steht, wird nur gescrollt.
+        const quer = Math.abs(finger.clientX - zug.x);
+        const gescrollt = inhalt.contains(ereignis.target) && inhalt.scrollTop > 0;
+        if (gescrollt || weg < -ZIEHEN_AB || quer > Math.max(Math.abs(weg), ZIEHEN_AB)) zug = null;
+        if (!zug || weg <= 0) return;
+        if (weg > ZIEHEN_AB) stillstehen(); // Gleitet sie noch zurück, übernimmt jetzt der Finger.
+      }
+      ereignis.preventDefault(); // sonst würde der Inhalt mitscrollen
+      zug.weg = Math.max(0, weg - ZIEHEN_AB);
+      zug.spur = [...zug.spur.slice(-7), { zeit: ereignis.timeStamp, ort: finger.clientY }];
+      fenster.style.transform = `translateY(${zug.weg}px)`;
+    },
+    { passive: false }
+  );
+
+  const loslassen = (ereignis) => {
+    if (!zug) return;
+    const { weg, spur } = zug;
+    zug = null;
+    if (weg === 0) return;
+    const zu = ereignis.type === "touchend" && (weg > ZIEHEN_WEIT || schwung(spur, ereignis.timeStamp) > ZIEHEN_SCHNELL);
+    if (zu && !getippt(fenster)) {
+      document.activeElement.blur(); // Die Tastatur geht gleichzeitig zu.
+      fenster.classList.add("geht");
+      gleiten(`translateY(${weg + window.innerHeight - fenster.getBoundingClientRect().top}px)`, () => fenster.close());
+    } else {
+      gleiten("", stillstehen);
+      if (zu) sicher(zurueck)(fenster); // Etwas ist eingegeben und nicht gespeichert: Dann fragt die App nach.
+    }
+  };
+  fenster.addEventListener("touchend", loslassen);
+  fenster.addEventListener("touchcancel", loslassen);
+  fenster.addEventListener("close", stillstehen);
+}
+
 // ---------------------------------------------------------------------------
 // Zahlenfelder: Antippen markiert die ganze Zahl
 // ---------------------------------------------------------------------------
@@ -655,37 +742,25 @@ function balken(schluessel, anteil, eigenschaften) {
   );
 }
 
-/** Ein einzelner Wert. Fehlt er, steht dort "unbekannt". */
-function einzelwert(spalte, wert) {
-  if (wert === null) return el("span", { klasse: "unbekannt", text: "unbekannt" });
-  return spalte.einheit ? `${wert} ${spalte.einheit}` : wert;
+/** Steht da, wo kein Wert bekannt ist. Eine 0 wäre falsch. */
+const unbekannt = () => el("span", { klasse: "unbekannt", text: "unbekannt" });
+
+/** Eine Summe mit ihrer Einheit. Fehlt darin ein Wert, steht auf Wunsch "mind." davor. */
+function summenText(summe, einheit, mitMind = false) {
+  if (summe.unbekannt) return unbekannt();
+  return `${mitMind && summe.unvollstaendig ? "mind. " : ""}${summe.text} ${einheit}`;
 }
 
-/**
- * Eine Summe. Fehlt irgendwo ein Wert, wird sie als unvollständig markiert. Steht das schon
- * daneben, geht es mit mitSchild = false auch ohne das Schild, dann nur mit "mind.".
- */
-function summenInhalt(summe, einheit, mitSchild = true) {
-  const kasten = el("span", { klasse: "summenwert" });
-  if (summe.unbekannt) {
-    kasten.append(el("span", { klasse: "unbekannt", text: "unbekannt" }));
-  } else {
-    const zahl = einheit ? `${summe.text} ${einheit}` : summe.text;
-    kasten.append(el("span", { text: summe.unvollstaendig ? `mind. ${zahl}` : zahl }));
-  }
-  if (summe.unvollstaendig && mitSchild) {
-    kasten.append(el("span", { klasse: "marke", text: "unvollständig" }));
-  }
-  return kasten;
-}
+/** Steht klein und grau unter einer Summe: bei welchen Lebensmitteln der Wert fehlt. Jedes steht nur einmal da. */
+const ohneAngabe = (lebensmittel) => `Ohne Angabe: ${[...new Set(lebensmittel.map((eines) => eines.name))].join(", ")}`;
 
-/** Alle Nährwerte außer kcal als Liste. `inhalt(spalte)` liefert, was hinter dem Namen steht. */
-function werteListe(inhalt) {
+/** Alle Nährwerte eines Lebensmittels außer kcal als Liste. */
+function werteListe(werte) {
   return el(
     "dl",
     { klasse: "werte" },
-    ...WERTE.map((spalte) =>
-      el("div", {}, el("dt", { text: spalte.titel }), el("dd", {}, inhalt(spalte)))
+    ...WERTE.map(({ feld, titel, einheit }) =>
+      el("div", {}, el("dt", { text: titel }), el("dd", {}, werte[feld] === null ? unbekannt() : `${werte[feld]} ${einheit}`))
     )
   );
 }
@@ -705,7 +780,7 @@ const offen = new Set(); // welche Zeilen gerade aufgeklappt sind
 /**
  * Etwas zum Aufklappen: Der Kopf ist ein Knopf, darunter steht der Inhalt.
  * Was offen ist, bleibt offen, auch wenn die Seite ihre Zahlen neu holt. Nur beim
- * Blättern auf einen anderen Tag klappt die Tagesansicht wieder zu (siehe tagZuklappen).
+ * Blättern auf einen anderen Tag klappen die "Nährwerte" wieder zu (siehe naehrwerteZuklappen).
  */
 function aufklappbar(schluessel, kopfKlasse, kopfKinder, inhalt) {
   const mehrId = `mehr-${schluessel}`;
@@ -727,14 +802,10 @@ function aufklappbar(schluessel, kopfKlasse, kopfKinder, inhalt) {
   return [kopf, mehr];
 }
 
-/**
- * Klappt alles zu, was zu einem Tag gehört und aufgeklappt war: die Summen der Mahlzeiten, die
- * einzelnen Einträge und die Zeilen unter "Nährwerte". Was in der Liste der Lebensmittel
- * aufgeklappt ist, bleibt offen.
- */
-function tagZuklappen() {
+/** Klappt die Zeilen unter "Nährwerte" zu. Was in der Liste der Lebensmittel aufgeklappt ist, bleibt offen. */
+function naehrwerteZuklappen() {
   for (const schluessel of [...offen]) {
-    if (!schluessel.startsWith("lm")) offen.delete(schluessel);
+    if (schluessel.startsWith("n-")) offen.delete(schluessel);
   }
 }
 
@@ -813,9 +884,7 @@ async function tagLaden(still = false) {
   vortagStand = davor;
   const inhalt = JSON.stringify([tag, davor !== null]);
   if (gezeigterTag === datum && gezeigterTagInhalt === inhalt) return; // nichts Neues: Seite so lassen
-  // Bei einem anderen Tag ist wieder alles zugeklappt: die Summen der Mahlzeiten und die
-  // Einträge. Am selben Tag bleibt offen, was offen ist, auch wenn die Seite ihre Zahlen neu holt.
-  if (gezeigterTag !== datum) tagZuklappen();
+  if (gezeigterTag !== datum) naehrwerteZuklappen(); // Bei einem anderen Tag ist wieder alles zugeklappt.
   tagStand = tag;
   kalorienzielZeigen(tag.kalorienziel);
   makrosZeigen(tag.makros, tag.kalorienziel);
@@ -1011,8 +1080,8 @@ function makrosZeigen(makros, ziel) {
 // ----- Mahlzeiten -----
 
 /**
- * Eine Mahlzeit: oben Name und kcal, daneben das Plus, darunter die Einträge. Antippen von Name
- * oder kcal klappt auf, wie viel die ganze Mahlzeit von jedem Nährwert enthält.
+ * Eine Mahlzeit: oben Name und kcal, daneben das Plus, darunter die Einträge. Antippen von Name oder
+ * kcal zeigt, was die ganze Mahlzeit enthält. Ist sie leer, gibt es dort nichts anzutippen.
  */
 function mahlzeitZeigen(mahlzeit) {
   const name = [mahlzeit.titel];
@@ -1028,20 +1097,14 @@ function mahlzeitZeigen(mahlzeit) {
     );
   } else {
     const kcal = mahlzeit.summe.kcal;
-    const [knopf, werte] = aufklappbar(
-      `s-${mahlzeit.id}`,
-      "mahlzeit-kopf",
-      [
-        el("span", { klasse: "name" }, ...name),
-        el("span", { klasse: "sub" }, kcal.unvollstaendig ? "mind. " : "", el("b", { text: kcal.text }), " kcal"),
-      ],
-      [werteListe((spalte) => summenInhalt(mahlzeit.summe[spalte.feld], spalte.einheit))]
+    const knopf = el(
+      "button",
+      { type: "button", klasse: "mahlzeit-kopf", "aria-haspopup": "dialog", onclick: () => uebersichtOeffnen(mahlzeit) },
+      el("span", { klasse: "name" }, ...name),
+      el("span", { klasse: "sub" }, kcal.unvollstaendig ? "mind. " : "", el("b", { text: kcal.text }), " kcal")
     );
     kopf.append(el("h3", {}, knopf));
-    kachel.append(
-      werte,
-      el("ul", { klasse: "zeilen" }, ...mahlzeit.eintraege.map((eintrag) => eintragZeile(mahlzeit, eintrag)))
-    );
+    kachel.append(el("ul", { klasse: "zeilen" }, ...mahlzeit.eintraege.map(eintragZeile)));
   }
   if (!mahlzeit.entfernt) {
     // Das Plus ist der Weg, ein Lebensmittel einzutragen: gleich in diese Mahlzeit.
@@ -1061,35 +1124,38 @@ function mahlzeitZeigen(mahlzeit) {
   return kachel;
 }
 
-/** Ein Eintrag: Name, Menge und kcal. Aufgeklappt alle Werte und die beiden Knöpfe. */
-function eintragZeile(mahlzeit, eintrag) {
-  const kopf = [
+/** Ein Eintrag: Name, Menge und kcal. Antippen öffnet die Fläche, in der sich die Menge ändern lässt. */
+function eintragZeile(eintrag) {
+  const knopf = el(
+    "button",
+    { type: "button", klasse: "zeilenkopf eintrag", "aria-haspopup": "dialog", onclick: () => mengeOeffnen(eintrag) },
     el("span", { klasse: "name", text: eintrag.name }),
     el("span", { klasse: "menge", text: `${eintrag.menge} ${eintrag.einheit}` }),
-    kcalFeld(eintrag.werte.kcal === null ? "?" : eintrag.werte.kcal),
-  ];
-  const inhalt = [
-    werteListe((spalte) => einzelwert(spalte, eintrag.werte[spalte.feld])),
-    el(
-      "div",
-      { klasse: "knoepfe" },
-      el("button", {
-        type: "button",
-        klasse: "knopf",
-        text: "Menge ändern",
-        "aria-label": `Menge von ${eintrag.name} ändern`,
-        onclick: () => mengeOeffnen(eintrag),
-      }),
-      el("button", {
-        type: "button",
-        klasse: "knopf",
-        text: "Entfernen",
-        "aria-label": `${eintrag.name} entfernen`,
-        onclick: sicher(() => eintragEntfernen(mahlzeit, eintrag)),
-      })
-    ),
-  ];
-  return el("li", { klasse: "zeile" }, ...aufklappbar(`e${eintrag.id}`, "zeilenkopf", kopf, inhalt));
+    kcalFeld(eintrag.werte.kcal === null ? "?" : eintrag.werte.kcal)
+  );
+  return el("li", { klasse: "zeile" }, knopf);
+}
+
+// ----- Fläche: was die ganze Mahlzeit enthält (nur zum Ansehen) -----
+
+const UEBERSICHT = ["kohlenhydrate", "eiweiss", "fett", "zucker", "ballaststoffe"]; // in dieser Reihenfolge
+
+function uebersichtOeffnen({ titel, summe, eintraege }) {
+  $("ue-titel").textContent = titel;
+  $("ue-kcal").textContent = summe.kcal.text;
+  $("ue-summen").replaceChildren(
+    ...UEBERSICHT.map((feld) => {
+      const ohne = eintraege.filter((eintrag) => eintrag.werte[feld] === null);
+      return el(
+        "div",
+        {},
+        el("dt", { text: WERTE.find((spalte) => spalte.feld === feld).titel }),
+        el("dd", {}, summenText(summe[feld], "g")),
+        ohne.length > 0 && el("dd", { klasse: "ohne-angabe", text: ohneAngabe(ohne) })
+      );
+    })
+  );
+  fensterOeffnen($("dialog-uebersicht"));
 }
 
 function mengenfeldBeschriften(vorsilbe, basis, einheit) {
@@ -1261,19 +1327,29 @@ beimAbsenden($("hz-formular"), async () => {
   await tagLaden();
 });
 
-// ----- Menge eines Eintrags ändern, Eintrag entfernen -----
+// ----- Fläche: Menge eines Eintrags ändern oder ihn entfernen -----
 
 let mgEintrag = null;
+let mgAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Kalorien ändern.
 
 function mengeOeffnen(eintrag) {
   mgEintrag = eintrag;
-  $("mg-name").textContent = eintrag.name;
+  $("mg-titel").textContent = eintrag.name;
   mengenfeldBeschriften("mg", eintrag.basis, eintrag.einheit);
   fehlerLeeren($("mg-formular"));
   $("mg-menge").value = eintrag.menge;
+  mgAnfrage += 1; // Was noch zum vorigen Eintrag unterwegs ist, zählt nicht mehr.
+  $("mg-kcal").textContent = eintrag.werte.kcal;
   tastaturErwarten();
   fensterOeffnen($("dialog-menge"));
   insFeld($("mg-menge")); // bei der Menge geht die Tastatur sofort auf
+}
+
+/** Bei jedem Tippen: die Kalorien für diese Menge. Ohne brauchbare Zahl steht dort ein Strich. */
+async function mengeAnsehen() {
+  const nummer = ++mgAnfrage;
+  const antwort = await api("POST", `/api/eintraege/${mgEintrag.id}/kcal`, { menge: $("mg-menge").value });
+  if (nummer === mgAnfrage) textSetzen($("mg-kcal"), antwort.ok ? antwort.inhalt.kcal : "–");
 }
 
 beimAbsenden($("mg-formular"), async () => {
@@ -1287,20 +1363,31 @@ beimAbsenden($("mg-formular"), async () => {
   await tagLaden();
 });
 
-async function eintragEntfernen(mahlzeit, eintrag) {
-  const ja = await fragen(
-    "Eintrag entfernen?",
-    `${eintrag.name} (${eintrag.menge} ${eintrag.einheit}) wird aus „${mahlzeit.titel}“ entfernt.`,
-    "Entfernen"
-  );
-  if (!ja) return;
-  const antwort = await api("DELETE", `/api/eintraege/${eintrag.id}`);
+/** Nimmt den Eintrag ohne Rückfrage aus der Mahlzeit. Dafür lässt er sich gleich danach zurückholen. */
+async function eintragEntfernen() {
+  const { id, name } = mgEintrag;
+  const { datum } = zustand;
+  const antwort = await api("DELETE", `/api/eintraege/${id}`);
   if (!antwort.ok && antwort.status !== 404) {
-    zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    fehlerZeigen($("mg-formular"), antwort.inhalt);
     return;
   }
-  zeigeMeldung("Eintrag entfernt.");
+  $("dialog-menge").close();
   await tagLaden();
+  if (antwort.ok && zustand.datum === datum) {
+    rueckgaengigAnbieten(`${name} entfernt.`, "/api/eintraege/zuruecklegen", { eintrag: antwort.inhalt.eintrag });
+  }
+}
+
+/** Sagt kurz, was geschehen ist, mit dem Knopf "Rückgängig". Er schickt `daten` an `adresse`. */
+function rueckgaengigAnbieten(text, adresse, daten) {
+  const zuruecknehmen = async () => {
+    const antwort = await api("POST", adresse, daten);
+    if (antwort.ok) zeigeMeldung("Rückgängig gemacht.");
+    else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    await tagLaden();
+  };
+  zeigeMeldung(text, false, { text: "Rückgängig", tun: sicher(zuruecknehmen) });
 }
 
 // ----- Das kleine Menü zu den drei Punkten: "Tag kopieren" und "Mahlzeiten bearbeiten" -----
@@ -1343,22 +1430,16 @@ async function gesternUebernehmen() {
     return;
   }
   await tagLaden();
-  if (antwort.ok) rueckgaengigAnbieten(ziel);
+  if (antwort.ok) uebernommenMelden(ziel);
   else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
 }
 
-/** Zeigt nach dem Übernehmen kurz "Rückgängig". */
-function rueckgaengigAnbieten(datum) {
+/** Nach dem Übernehmen: sagt, wie viele Einträge es waren, und bietet "Rückgängig" an. */
+function uebernommenMelden(datum) {
   if (!tagStand || tagStand.datum !== datum) return; // inzwischen weitergeblättert
   // Übernommen wird nur auf einen leeren Tag. Was jetzt dort steht, ist also genau das Übernommene.
   const nummern = tagStand.mahlzeiten.flatMap((mahlzeit) => mahlzeit.eintraege.map((eintrag) => eintrag.id));
-  const zuruecknehmen = async () => {
-    const antwort = await api("POST", "/api/eintraege/entfernen", { nummern });
-    if (antwort.ok) zeigeMeldung("Rückgängig gemacht.");
-    else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
-    await tagLaden();
-  };
-  zeigeMeldung(`${eintraegeText(nummern.length)} übernommen.`, false, { text: "Rückgängig", tun: sicher(zuruecknehmen) });
+  rueckgaengigAnbieten(`${eintraegeText(nummern.length)} übernommen.`, "/api/eintraege/entfernen", { nummern });
 }
 
 // ----- Tag kopieren -----
@@ -1454,7 +1535,7 @@ beimAbsenden($("kp-formular"), async () => {
     if (quelle !== zustand.datum && ziel === zustand.datum) {
       // Das war "Von gestern übernehmen" mit einer Frage dazwischen. Der Tag war leer und bleibt zu sehen.
       await tagLaden();
-      rueckgaengigAnbieten(ziel);
+      uebernommenMelden(ziel);
       return;
     }
   }
@@ -1809,6 +1890,9 @@ function naehrwerteZeigen(tag) {
   $("nw-tag").replaceChildren(...teile);
 }
 
+// Viele Verpackungen nennen keine Ballaststoffe. Dass sie fehlen, steht darum nur leise in der aufgeklappten Zeile.
+const OHNE_SCHILD = "ballaststoffe";
+
 /** Ein Nährwert: Name, drei Zahlen und ein dünner Balken. Aufgeklappt steht da, was jede Mahlzeit beiträgt. */
 function naehrwertZeile(wert, tag) {
   const kopf = [
@@ -1819,7 +1903,7 @@ function naehrwertZeile(wert, tag) {
       " ",
       el("span", { klasse: "nw-einheit", text: wert.einheit }),
       // Fehlt irgendwo ein Wert, zählt er nicht als 0: Die Zahlen sind dann unvollständig.
-      wert.unvollstaendig ? el("span", { klasse: "marke", text: "unvollständig" }) : null
+      wert.unvollstaendig && wert.feld !== OHNE_SCHILD && el("span", { klasse: "marke", text: "unvollständig" })
     ),
     wert.unbekannt
       ? naehrwertZahl("gegessen", "nw-gegessen", "?", "unbekannt")
@@ -1877,6 +1961,7 @@ function naehrwertHerkunft(wert, tag) {
   }
   const zeile = (name, inhalt, klasse) =>
     el("div", { klasse }, el("dt", { text: name }), el("dd", {}, inhalt));
+  const leise = wert.feld === OHNE_SCHILD;
   const teile = [
     el(
       "dl",
@@ -1886,13 +1971,15 @@ function naehrwertHerkunft(wert, tag) {
           beitrag.mahlzeit,
           beitrag.leer
             ? el("span", { klasse: "leiser", text: "nichts eingetragen" })
-            : summenInhalt(beitrag, wert.einheit, false)
+            : summenText(beitrag, wert.einheit, !leise)
         )
       ),
-      zeile("Tagessumme", summenInhalt(tag.tagessumme[wert.feld], wert.einheit, false), "summe")
+      zeile("Tagessumme", summenText(tag.tagessumme[wert.feld], wert.einheit, !leise), "summe")
     ),
   ];
-  if (wert.fehlt_bei.length > 0) {
+  if (wert.fehlt_bei.length > 0 && leise) {
+    teile.push(el("p", { klasse: "ohne-angabe", text: ohneAngabe(wert.fehlt_bei) }));
+  } else if (wert.fehlt_bei.length > 0) {
     const einzeln = wert.fehlt_bei.length === 1;
     const namen = wert.fehlt_bei.flatMap((eines, stelle) => [
       stelle > 0 ? ", " : "",
@@ -1974,7 +2061,7 @@ function lebensmittelZeile(lebensmittel) {
     kcalFeld(lebensmittel.werte.kcal === null ? "?" : lebensmittel.werte.kcal, true),
   ];
   const inhalt = [
-    werteListe((spalte) => einzelwert(spalte, lebensmittel.werte[spalte.feld])),
+    werteListe(lebensmittel.werte),
     el(
       "div",
       { klasse: "knoepfe" },
@@ -2698,12 +2785,9 @@ function radBauen(feld) {
       rollen(imRad(lage + (winkel * height) / 2 / RAD_ZAHL), 0);
       return;
     }
-    // Es zählt das Tempo der letzten Zehntelsekunde. Wer langsam dreht, landet bei der Zahl, die er sieht.
-    const zuletzt = spur.filter(({ zeit }) => ereignis.timeStamp - zeit < 100);
-    const [erstes, letztes] = [zuletzt[0], zuletzt[zuletzt.length - 1]];
-    const dauer = zuletzt.length > 1 ? letztes.zeit - erstes.zeit : 0;
-    const schwung = dauer > 0 && ereignis.type === "pointerup" ? (erstes.ort - letztes.ort) / dauer : 0; // Pixel je Millisekunde
-    const tempo = Math.abs(schwung) < RAD_SCHWUNG_AB ? 0 : schwung / RAD_ZAHL;
+    // Wer langsam dreht, landet bei der Zahl, die er sieht. Nach unten gewischt kommen die kleineren Zahlen.
+    const wisch = ereignis.type === "pointerup" ? schwung(spur, ereignis.timeStamp) : 0;
+    const tempo = Math.abs(wisch) < RAD_SCHWUNG_AB ? 0 : -wisch / RAD_ZAHL;
     rollen(imRad(lage + tempo * RAD_AUSLAUF_MS), tempo);
   };
   kasten.addEventListener("pointerup", loslassen);
@@ -3299,6 +3383,7 @@ async function entwurfOeffnen(entwurf) {
     if (eintrag) {
       mengeOeffnen(eintrag);
       fuellen("dialog-menge", ["menge"]);
+      await mengeAnsehen();
     }
   }
   if (felder["dialog-ziel"]) {
@@ -3501,6 +3586,22 @@ $("dialog-menue").addEventListener(
 $("dialog-menue").addEventListener("close", () => $("mahlzeiten-menue").setAttribute("aria-expanded", "false"));
 window.addEventListener("resize", () => $("dialog-menue").close()); // die Punkte stehen dann woanders
 
+$("mg-menge").addEventListener("input", sicher(mengeAnsehen));
+$("mg-entfernen").addEventListener("click", sicher(eintragEntfernen));
+
+// Wird eine Mahlzeit oder ein Eintrag angetippt, ist die Stelle kurz dunkler. Beginnt der Finger stattdessen zu
+// scrollen, passiert das nicht: In stil.css erscheint der Ton erst einen Augenblick nach dem Aufsetzen.
+$("mahlzeiten").addEventListener("pointerdown", (ereignis) => {
+  const stelle = ereignis.target.closest(".mahlzeit-kopf, .eintrag");
+  if (stelle) stelle.classList.add("angetippt");
+});
+for (const [art, nachher] of [["pointerup", 160], ["pointercancel", 0]]) {
+  document.addEventListener(art, () => {
+    const stelle = document.querySelector(".angetippt");
+    if (stelle) setTimeout(() => stelle.classList.remove("angetippt"), nachher);
+  });
+}
+
 $("gestern-uebernehmen").addEventListener(
   "click",
   sicher(async () => {
@@ -3586,6 +3687,8 @@ for (const fenster of document.querySelectorAll("dialog.flaeche")) {
     if (ereignis.target === fenster && AM_HANDY.matches) sicher(zurueck)(fenster);
   });
 }
+
+for (const fenster of document.querySelectorAll("dialog.ziehbar")) ziehbarMachen(fenster);
 
 // Beim Wischen auf einer Fläche oder dem kleinen Menü bleibt die Seite dahinter stehen.
 for (const fenster of document.querySelectorAll("dialog.flaeche, dialog.menue")) {

@@ -448,11 +448,23 @@ export function eintragMengeAendern(nummer, menge) {
   });
 }
 
+/** Ein Eintrag mit seinen Werten, zum Rechnen. */
+export function eintragHolen(nummer) {
+  return lesen(["eintraege"], async ({ eintraege }) => mitZahlen(await holen(eintraege, nummer, EINTRAG_WEG)));
+}
+
+/** Löscht einen Eintrag. Ergebnis: genau das, was im Speicher stand (siehe eintragZuruecklegen). */
 export function eintragLoeschen(nummer) {
   return schreiben(["eintraege"], async ({ eintraege }) => {
-    await holen(eintraege, nummer, EINTRAG_WEG);
+    const zeile = await holen(eintraege, nummer, EINTRAG_WEG);
     await antwortAuf(eintraege.delete(nummer));
+    return zeile;
   });
+}
+
+/** Legt einen gelöschten Eintrag unverändert zurück. Mit seiner alten Nummer steht er wieder an seinem alten Platz. */
+export function eintragZuruecklegen(zeile) {
+  return schreiben(["eintraege"], ({ eintraege }) => antwortAuf(eintraege.put(zeile)));
 }
 
 /** Löscht mehrere Einträge in einem Zug: alle oder keinen. Was es schon nicht mehr gibt, wird übergangen. */

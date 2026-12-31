@@ -607,7 +607,7 @@ input.datum-eingabe.sichtbar[type="date"] {
   outline-offset: -4px;
 }
 
-/* Unter dem Letzten in der Kachel ist immer gleich viel Platz, egal ob etwas eingetragen oder aufgeklappt ist. */
+/* Unter dem Letzten in der Kachel ist immer gleich viel Platz, egal ob etwas eingetragen ist. */
 .mahlzeit { padding: 16px 16px 16px 20px; }
 
 .mahlzeit header {
@@ -641,12 +641,10 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 .sub b { color: var(--tinte); }
 
-/* Steht etwas in der Mahlzeit, sind Name und kcal zusammen ein Knopf, der ihre Nährwerte aufklappt. */
+/* Steht etwas in der Mahlzeit, sind Name und kcal zusammen ein Knopf: Er zeigt, was die ganze Mahlzeit enthält. */
 .mahlzeit-kopf {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-areas: "name name" "kcal pfeil";
-  column-gap: 8px;
+  position: relative;
+  display: block;
   width: 100%;
   padding: 0;
   border: 0;
@@ -655,20 +653,12 @@ input.datum-eingabe.sichtbar[type="date"] {
   text-align: left;
 }
 
-.mahlzeit-kopf .name { grid-area: name; }
-.mahlzeit-kopf .sub { grid-area: kcal; }
-
-.mahlzeit-kopf .pfeil {
-  grid-area: pfeil;
-  justify-self: start;
-}
+.mahlzeit-kopf > span { display: block; }
 
 .mahlzeit-kopf:focus-visible {
   border-radius: 10px;
   outline-offset: 4px;
 }
-
-.mahlzeit > .mehr { margin: 12px 0 0; }
 
 /* Die letzte Zeile bringt unten selbst schon Platz mit. */
 .mahlzeit .zeilen { margin-bottom: -11px; }
@@ -677,7 +667,28 @@ input.datum-eingabe.sichtbar[type="date"] {
    Grund der Knöpfe. Über dieses Plus kommt ein Lebensmittel in genau diese Mahlzeit. */
 .plus { color: var(--akzent); }
 
-/* ---------- Zeilen zum Aufklappen (Einträge, Lebensmittel) ---------- */
+/* Beim Antippen wird die Stelle kurz dunkler und verblasst wieder. Der Ton kommt erst nach einem Augenblick:
+   Wer beim Aufsetzen gleich scrollt, sieht ihn nicht. Er reicht links und rechts etwas über den Text hinaus,
+   und so weit lässt sich die Stelle auch antippen. */
+.mahlzeit-kopf::before,
+.eintrag::before {
+  content: "";
+  position: absolute;
+  inset: 0 -10px;
+  border-radius: 12px;
+  background: var(--beruehrt);
+  opacity: 0;
+  transition: opacity 250ms ease-out;
+}
+
+.mahlzeit-kopf::before { inset: -6px -10px; }
+
+.angetippt::before {
+  opacity: 1;
+  transition: opacity 40ms 60ms;
+}
+
+/* ---------- Zeilen: Einträge einer Mahlzeit und Lebensmittel (diese zum Aufklappen) ---------- */
 .zeilen { margin-top: 12px; }
 
 .zeile { border-top: 1px solid var(--linie); }
@@ -692,6 +703,13 @@ input.datum-eingabe.sichtbar[type="date"] {
   border: 0;
   background: transparent;
   text-align: left;
+}
+
+/* Ein Eintrag hat keinen Pfeil: Seine kcal enden genau unter dem Plus der Mahlzeit. */
+.zeilenkopf.eintrag {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr) auto minmax(2.6rem, auto);
+  padding-right: 0;
 }
 
 .zeilenkopf:focus-visible {
@@ -735,8 +753,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 [aria-expanded="true"] > .pfeil { transform: translateY(2px) rotate(-135deg); }
 
-/* Wo er in jeder Kachel oder Zeile steht, ist er kleiner und blasser, damit er nicht ablenkt. */
-.mahlzeit-kopf .pfeil,
+/* Unter "Nährwerte" ist er kleiner und blasser, damit er nicht ablenkt. */
 .nw-kopf .pfeil {
   width: 6px;
   height: 6px;
@@ -771,12 +788,13 @@ input.datum-eingabe.sichtbar[type="date"] {
   text-align: right;
 }
 
-.summenwert {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 3px 6px;
+/* Klein und grau: bei welchen Lebensmitteln ein Wert fehlt */
+.ohne-angabe {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 /* Ist in der Kachel genug Platz, stehen die Werte zweispaltig. */
@@ -983,6 +1001,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 }
 
 .naehrwerte .warnung { margin-top: 12px; }
+.naehrwerte .ohne-angabe { margin-top: 10px; }
 
 @media (hover: hover) {
   .nw-kopf:hover .nw-titel { text-decoration: underline; }
@@ -1586,6 +1605,31 @@ input[aria-invalid="true"] {
   text-align: center;
 }
 
+/* ---------- Eine Mahlzeit und ein Eintrag: groß die Kalorien, darunter der Rest ---------- */
+dialog .gross { margin: 2px 0 12px; }
+
+dialog .gross .zahl { font-size: 52px; }
+
+.summen > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 11px 0;
+}
+
+.summen > div + div { border-top: 1px solid var(--linie); }
+
+.summen dt { font-weight: 600; }
+
+.summen dd { font-weight: 700; }
+
+.summen .ohne-angabe {
+  flex-basis: 100%;
+  font-weight: 500;
+}
+
 /* ---------- Fenster (Eingaben und Nachfragen) ---------- */
 dialog {
   --knopf-grund: var(--grund);
@@ -1826,8 +1870,8 @@ dialog h2:focus { outline: none; }
   .zieht .mz-zeile { transition: none; }
 }
 
-/* In der Fläche "Mahlzeit bearbeiten" */
-.knopf.nm-entfernen {
+/* Ganz unten in einer Fläche: etwas entfernen */
+.knopf.entfernen {
   width: 100%;
   margin-top: 16px;
   color: var(--fehler);
@@ -2488,6 +2532,39 @@ dialog h2:focus { outline: none; }
   .flaeche .feld,
   .hz-angaben .feld { margin-top: 10px; }
 
+  /* Der kleine Strich oben zeigt: Diese Fläche lässt sich herunterziehen. */
+  .ziehbar .fensterkopf::before {
+    content: "";
+    position: absolute;
+    top: 6px;
+    left: calc(50% - 18px);
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--rand);
+    opacity: 0.45;
+  }
+
+  /* Ihr Titel ist der Name einer Mahlzeit oder eines Lebensmittels. Lange Namen brechen um. */
+  .ziehbar .fensterkopf { align-items: start; }
+
+  .ziehbar .fensterkopf h2 {
+    padding: 11px 0;
+    line-height: 22px;
+    text-wrap: balance;
+    white-space: normal;
+  }
+
+  /* Losgelassen gleitet sie zurück oder hinaus. Die Dauer steht auch in app.js. */
+  dialog.flaeche.gleitet { transition: transform 200ms ease-out; }
+
+  dialog.flaeche.geht { pointer-events: none; }
+
+  dialog.flaeche.geht::backdrop {
+    opacity: 0;
+    transition: opacity 200ms ease-out;
+  }
+
   /* Die Menge für ein neues Lebensmittel: dieselbe Fläche, sie liegt über der Liste. */
   #hz-schritt-menge:not([hidden]) {
     position: absolute;
@@ -2548,6 +2625,26 @@ dialog h2:focus { outline: none; }
   .hz-angaben .feld { margin-top: 2px; }
 
   .raeder { --rad: 150px; }
+
+  dialog .gross { margin-bottom: 4px; }
+  dialog .gross .zahl { font-size: 32px; }
+
+  /* Menge ändern: Kalorien, Feld und Knopf stehen nebeneinander, so ist auch mit Tastatur alles zu sehen. */
+  #dialog-menge .fensterinhalt {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0 22px;
+  }
+
+  #dialog-menge .gross { margin-top: 34px; }
+
+  #dialog-menge .knopf.entfernen {
+    width: auto;
+    margin-top: 32px;
+  }
+
+  #dialog-menge .fensterinhalt > .fehler { grid-column: 1 / -1; }
 }
 
 /* Im allerersten Augenblick steht die Fläche, noch unsichtbar, schon an ihrem Platz. Das iPhone misst
@@ -2773,6 +2870,8 @@ dialog h2:focus { outline: none; }
   .daneben .dialog-knoepfe:not(:has([type="submit"]:not([hidden]))) { display: none; }
 
   .zeilenkopf { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto) 12px; }
+
+  .zeilenkopf.eintrag { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto); }
 
   .meldung { bottom: 28px; }
 }

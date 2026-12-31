@@ -256,8 +256,18 @@ const WEGE = [
     await speicher.eintragMengeAendern(nummer(id), rechnen.mengePruefen(daten.menge));
     return { ok: true };
   }],
-  ["DELETE", /^\/api\/eintraege\/([0-9]{1,15})$/, async (id) => {
-    await speicher.eintragLoeschen(nummer(id));
+  // So viele kcal wären es bei einer anderen Menge. Das steht beim Tippen da, gespeichert wird nichts.
+  ["POST", /^\/api\/eintraege\/([0-9]{1,15})\/kcal$/, async (id, daten) => {
+    const menge = rechnen.mengePruefen(daten.menge);
+    const eintrag = await speicher.eintragHolen(nummer(id));
+    return { kcal: rechnen.zahlAlsText(rechnen.eintragBerechnen(eintrag, eintrag.basis, menge).kcal, 0) };
+  }],
+  // Der entfernte Eintrag kommt mit zurück. "Rückgängig" legt ihn damit genau so wieder zurück.
+  ["DELETE", /^\/api\/eintraege\/([0-9]{1,15})$/, async (id) => (
+    { ok: true, eintrag: await speicher.eintragLoeschen(nummer(id)) }
+  )],
+  ["POST", /^\/api\/eintraege\/zuruecklegen$/, async ({ eintrag }) => {
+    await speicher.eintragZuruecklegen(eintrag);
     return { ok: true };
   }],
   // Mehrere Einträge in einem Zug: So lässt sich "Von gestern übernehmen" rückgängig machen.

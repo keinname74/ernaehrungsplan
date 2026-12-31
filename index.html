@@ -450,16 +450,35 @@
     </div>
   </dialog>
 
-  <!-- Fläche von unten: Menge eines Eintrags ändern -->
-  <dialog id="dialog-menge" class="flaeche" aria-labelledby="mg-titel">
+  <!-- Zwei Flächen zum Bereich "Tag". Sie sind gleich aufgebaut und lassen sich herunterziehen (class="ziehbar"). -->
+
+  <!-- Fläche von unten: was eine ganze Mahlzeit enthält. Nur zum Ansehen. -->
+  <dialog id="dialog-uebersicht" class="flaeche ziehbar" data-ohne-entwurf aria-labelledby="ue-titel">
+    <form novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Schließen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
+        <h2 id="ue-titel" tabindex="-1" autofocus></h2>
+      </header>
+      <div class="fensterinhalt">
+        <p class="gross"><span class="zahl" id="ue-kcal"></span><span class="einheit">kcal</span></p>
+        <dl class="summen" id="ue-summen"></dl>
+      </div>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Schließen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fläche von unten: die Menge eines Eintrags ändern oder ihn aus der Mahlzeit entfernen -->
+  <dialog id="dialog-menge" class="flaeche ziehbar" aria-labelledby="mg-titel">
     <form id="mg-formular" novalidate>
       <header class="fensterkopf">
         <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
-        <h2 id="mg-titel" tabindex="-1" autofocus>Menge ändern</h2>
+        <h2 id="mg-titel" tabindex="-1" autofocus></h2>
         <button type="submit" class="kopf-ja">Speichern</button>
       </header>
       <div class="fensterinhalt">
-        <p><strong id="mg-name"></strong></p>
+        <p class="gross" aria-live="polite"><span class="zahl" id="mg-kcal"></span><span class="einheit">kcal</span></p>
         <div class="feld">
           <label for="mg-menge" id="mg-menge-titel">Menge</label>
           <div class="mit-einheit">
@@ -469,6 +488,7 @@
           <p class="fehler" id="mg-fehler-menge" data-fehler="menge" hidden></p>
         </div>
         <p class="fehler" data-fehler="allgemein" hidden></p>
+        <button type="button" class="knopf entfernen" id="mg-entfernen">Aus Mahlzeit entfernen</button>
       </div>
       <div class="dialog-knoepfe">
         <button type="button" class="knopf" data-schliessen>Abbrechen</button>
@@ -721,7 +741,7 @@
           <p class="fehler" id="nm-fehler-name" data-fehler="name" hidden></p>
         </div>
         <p class="fehler" data-fehler="allgemein" hidden></p>
-        <button type="button" class="knopf nm-entfernen" id="nm-entfernen" hidden>Mahlzeit entfernen</button>
+        <button type="button" class="knopf entfernen" id="nm-entfernen" hidden>Mahlzeit entfernen</button>
         <p class="hinweis nm-letzte" id="nm-letzte" hidden>Mindestens eine Mahlzeit muss bleiben.</p>
       </div>
       <div class="dialog-knoepfe">
