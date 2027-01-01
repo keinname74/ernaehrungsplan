@@ -2432,6 +2432,16 @@ dialog h2:focus { outline: none; }
 
   .app { overflow-x: clip; }
 
+  /* Eine unsichtbare Fläche über den ganzen Bildschirm, hinter allem anderen. So gehört auch die leere Stelle unter
+     dem Inhalt zur Seite, und sie bleibt dort genauso stehen, wenn es nichts zu scrollen gibt (siehe
+     "nichtsZuScrollen" in app.js). An der Höhe der Seite ändert das nichts. */
+  .app::before {
+    content: "";
+    position: fixed;
+    z-index: -1;
+    inset: 0;
+  }
+
   /* Hinter Uhrzeit und Kamera-Aussparung läuft beim Blättern nichts durch. */
   body::before {
     content: "";

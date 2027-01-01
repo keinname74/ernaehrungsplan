@@ -1199,6 +1199,19 @@ let offeneZeile = null; // höchstens eine
 let zuletztGescrollt = 0;
 let antippenGilt = true; // Hat sich der Finger auf einer Zeile bewegt, zählt das Loslassen nicht als Antippen.
 let antippenUhr = null;
+let seiteSteht = false; // Gibt es nichts zu scrollen, bleibt die Seite unter dem Finger stehen.
+
+/**
+ * Passt alles auf den Bildschirm, gibt es nichts zu scrollen. Das iPhone ließe die Seite dann trotzdem über ihren Rand
+ * ziehen und zurückfedern, und das wirkt unruhig. Mit offener Tastatur oder vergrößert muss sie sich aber verschieben
+ * lassen, sonst käme man nicht an alles heran.
+ */
+function nichtsZuScrollen() {
+  const wurzel = document.documentElement;
+  const sicht = window.visualViewport;
+  if (wurzel.classList.contains("tastatur") || (sicht && sicht.scale > 1.01)) return false;
+  return wurzel.scrollHeight <= wurzel.clientHeight + 1;
+}
 
 /** Verschiebt eine Zeile, um Pixel (nach links als negative Zahl) oder als Text wie "-100%". Bei 0 ist sie zu. */
 function zeileSchieben(zeile, weg) {
@@ -1239,6 +1252,7 @@ function wischBeginnen(ereignis) {
   antippenGilt = true;
   aufgesetzt = null;
   const [finger, zweiter] = ereignis.touches;
+  seiteSteht = nichtsZuScrollen();
   if (zweiter) {
     wischAbbrechen();
     return;
@@ -1256,6 +1270,9 @@ function wischBeginnen(ereignis) {
 }
 
 function wischBewegen(ereignis) {
+  // Gibt es nichts zu scrollen, bleibt die Seite stehen, statt sich über ihren Rand ziehen zu lassen. Mit zwei Fingern
+  // wird vergrößert, das bleibt möglich.
+  if (seiteSteht && ereignis.cancelable && ereignis.touches.length === 1) ereignis.preventDefault();
   if (!wisch) return;
   if (!ereignis.cancelable) {
     wischAbbrechen(); // Der Browser scrollt schon.
@@ -3845,8 +3862,8 @@ for (const [art, nachher] of [["pointerup", 160], ["pointercancel", 0]]) {
   });
 }
 
-// Eine Zeile zur Seite wischen. Nur das Bewegen darf das Scrollen aufhalten, darum hört es auch nur auf der Seite
-// selbst zu und nicht in den Fenstern.
+// Eine Zeile zur Seite wischen, und die Seite festhalten, wenn es nichts zu scrollen gibt. Nur das Bewegen darf das
+// Scrollen aufhalten, darum hört es auch nur auf der Seite selbst zu und nicht in den Fenstern.
 document.addEventListener("touchstart", wischBeginnen, { passive: true });
 document.querySelector(".app").addEventListener("touchmove", wischBewegen, { passive: false });
 document.addEventListener("touchend", wischBeenden);
