@@ -1131,7 +1131,7 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 /* ---------- Bereich "Lebensmittel" ---------- */
 .werkzeug {
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   padding: 0;
 }
 
@@ -1143,16 +1143,20 @@ input.datum-eingabe.sichtbar[type="date"] {
 
 .suche svg {
   position: absolute;
-  left: 16px;
+  left: 12px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--tinte-2);
   pointer-events: none;
 }
 
+/* Beide Suchfelder sind niedrig und ohne Rahmen, hier und beim Hinzufügen. */
 .suche input[type="search"] {
-  padding-left: 46px;
-  border-radius: 999px;
+  min-height: 40px;
+  padding: 0 12px 0 38px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--knopf-grund);
 }
 
 /* Beide Listen mit Lebensmitteln: Der Name fällt auf, alles andere ist klein und grau. */
@@ -2008,18 +2012,7 @@ dialog h2:focus { outline: none; }
   overflow-wrap: anywhere;
 }
 
-/* Die Suche beim Hinzufügen: niedrig und ohne Rahmen */
 .hz-suchfeld { padding-bottom: 10px; }
-
-.hz-suchfeld svg { left: 12px; }
-
-.hz-suchfeld input[type="search"] {
-  min-height: 40px;
-  padding: 0 12px 0 38px;
-  border: 0;
-  border-radius: 12px;
-  background: var(--knopf-grund);
-}
 
 .gewaehlt {
   --knopf-grund: var(--flaeche);
@@ -2494,6 +2487,8 @@ dialog h2:focus { outline: none; }
     caret-color: var(--akzent);
   }
 
+  .suche input[type="search"]:focus { box-shadow: inset 0 0 0 1px var(--akzent); } /* Sie hat sonst keinen Rahmen. */
+
   input[aria-invalid="true"] { border-width: 1.5px; }
 
   /* ----- Rückfragen: ein kleines Fenster. Es steht immer in dem Teil, den die Tastatur frei lässt. ----- */
@@ -2676,9 +2671,6 @@ dialog h2:focus { outline: none; }
     padding: 12px 0 10px;
     background: var(--grund);
   }
-
-  /* Ist sie aktiv, zeigt das nur eine feine grüne Linie. */
-  .hz-suchfeld input[type="search"]:focus { box-shadow: inset 0 0 0 1px var(--akzent); }
 
   .trefferliste {
     max-height: none;
