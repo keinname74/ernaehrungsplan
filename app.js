@@ -4047,16 +4047,16 @@ function diagrammZeichnen() {
       bildteil("text", { x: links - 8, y: y(strich.kg), dy: "0.35em", "text-anchor": "end", text: strich.text })
     );
   }
+  const daten = []; // die Daten unter der Zeitachse, von links nach rechts
   for (const strich of zeiten) {
     const ort = x(strich.tag);
     // Ganz am Rand steht das Datum nicht mittig unter seinem Strich, sonst ragte es hinaus.
     let anker = "middle";
     if (ort < links + 28) anker = "start";
     else if (ort > rechts - 28) anker = "end";
-    netz.append(
-      bildteil("line", { x1: ort, x2: ort, y1: unten, y2: unten + 4 }),
-      bildteil("text", { x: ort, y: BILD_HOCH - 6, "text-anchor": anker, text: strich.text })
-    );
+    const text = bildteil("text", { x: ort, y: BILD_HOCH - 6, "text-anchor": anker, text: strich.text });
+    daten.push({ text, ort, anker });
+    netz.append(bildteil("line", { x1: ort, x2: ort, y1: unten, y2: unten + 4 }), text);
   }
 
   const radius = punkte.length > 250 ? 1.5 : 2.2;
@@ -4089,7 +4089,35 @@ function diagrammZeichnen() {
     zeiger
   );
   halter.replaceChildren(bild);
+  datenLichten(daten); // erst jetzt: Wie breit ein Datum ist, steht erst fest, wenn es auf der Seite steht.
   zeigerSetzen();
+}
+
+const DATEN_ABSTAND = 8; // so viele Pixel bleiben zwischen zwei Daten unter der Zeitachse mindestens frei
+
+/**
+ * Zwei Daten unter der Zeitachse dürfen nicht ineinanderlaufen. Wie viel Platz sie brauchen, hängt von der Breite des
+ * Bildschirms und von der Schrift ab, darum wird hier nachgemessen. Wo ein Datum wegbleibt, bleibt sein Strich stehen.
+ */
+function datenLichten(daten) {
+  for (const eines of daten) eines.breite = eines.text.getComputedTextLength();
+  // Passen sie nicht nebeneinander, bleibt nur jedes zweite stehen, vom neuesten aus gezählt. So bleiben die Abstände gleich.
+  const passen = (links, rechts) => rechts.ort - links.ort - (links.breite + rechts.breite) / 2 >= DATEN_ABSTAND;
+  let stehen = daten;
+  while (stehen.some((eines, stelle) => stelle > 0 && !passen(stehen[stelle - 1], eines))) {
+    const letzte = stehen.length - 1;
+    stehen = stehen.filter((_, stelle) => (letzte - stelle) % 2 === 0);
+  }
+  // Ganz am Rand steht ein Datum nicht mittig unter seinem Strich und rückt dem Nachbarn entgegen. Kommt es ihm dabei
+  // zu nahe, bleibt es weg.
+  const beginn = (eines) => eines.ort - { start: 0, middle: eines.breite / 2, end: eines.breite }[eines.anker];
+  const zuNah = (links, rechts) => beginn(rechts) - (beginn(links) + links.breite) < DATEN_ABSTAND;
+  if (stehen.length > 1 && stehen[0].anker === "start" && zuNah(stehen[0], stehen[1])) stehen = stehen.slice(1);
+  const letzte = stehen.length - 1;
+  if (letzte > 0 && stehen[letzte].anker === "end" && zuNah(stehen[letzte - 1], stehen[letzte])) stehen = stehen.slice(0, -1);
+  for (const eines of daten) {
+    if (!stehen.includes(eines)) eines.text.remove();
+  }
 }
 
 /** Stellt den Strich und die beiden hervorgehobenen Punkte auf den Eintrag, der gerade abgelesen wird. */

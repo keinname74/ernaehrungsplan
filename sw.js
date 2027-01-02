@@ -5,13 +5,13 @@
  * Die Zeilen mit Version und Dateien schreibt werkzeug/bauen.py. Nicht von Hand ändern.
  */
 
-const FASSUNG = "2027-01-01-363f54";
+const FASSUNG = "2027-01-02-947543";
 // Jede Datei mit ihrer Prüfsumme. Passt eine Datei nicht dazu (zum Beispiel, weil das Internet erst
 // einen Teil der neuen Version ausliefert), wird nichts übernommen, und es bleibt bei der alten.
 const DATEIEN = {
   "./": "sha256-9xyNJDDlK5Byp9LxLf1RGEK5+Maj9L0LWbl6crq6PpA=",
-  "stil.css": "sha256-vQ9ljusySSkD87MSocdQuwB7NZF1cU+y7pXsUfkFhnE=",
-  "app.js": "sha256-2kmsiOw+TZpRRBIZgSwV0MAYEJcUmKS/A51Vuwrvq+U=",
+  "stil.css": "sha256-9Hd4vLFyyVY1sIDaJckPyZsme0tRwjQricCmy0G2bIU=",
+  "app.js": "sha256-VlFz5SrBmUztWzPjd0RBHbNmoMAWWBJw0BOaAkIikgY=",
   "anfragen.js": "sha256-FI26K9nzsHVo7Otn5Z4cgiMP0auzJ+aF90sZ4OmKvo0=",
   "rechnen.js": "sha256-s3Apo4FttK3f5j6LUMpEq07r5JxLX0dwyFr/8riDVQ8=",
   "speicher.js": "sha256-qmoc5xcS7K2b0Yuwvak1yYRGqpv/ZHK865+AHtbC+Vo=",

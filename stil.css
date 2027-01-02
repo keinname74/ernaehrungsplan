@@ -1367,6 +1367,17 @@ input[type="date"] {
   font-weight: 600;
 }
 
+/* Safari am iPhone behandelt ein Datumsfeld wie einen Knopf des Geräts: Es rechnet Rand und Innenabstand
+   zur Breite dazu (das Feld ragte rechts aus der Fläche), nimmt eine eigene Höhe und stellt das Datum in
+   die Mitte. Ohne das Aussehen des Geräts gelten die Maße von oben, und das Datum steht links wie jede
+   andere Eingabe. */
+input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+input[type="date"]::-webkit-date-and-time-value { text-align: left; }
+
 input::placeholder {
   color: var(--tinte-2);
   font-weight: 500;
