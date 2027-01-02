@@ -11,10 +11,10 @@
 import * as rechnen from "./rechnen.js";
 
 const DATENBANK = "ernaehrungsplan";
-const STAND = 1; // Stand des Aufbaus. Kommt später etwas dazu, wird er erhöht (siehe aufbauen).
+const STAND = 2; // Stand des Aufbaus. Kommt später etwas dazu, wird er erhöht (siehe aufbauen).
 
 // Alles, was in ein Backup gehört:
-export const TABELLEN = ["lebensmittel", "eintraege", "mahlzeiten", "ziele", "makro_anteile", "grenzen"];
+export const TABELLEN = ["lebensmittel", "eintraege", "mahlzeiten", "ziele", "makro_anteile", "grenzen", "gewichte"];
 // Was nur dieses Gerät angeht und nie in ein Backup kommt, vor allem der Schlüssel für Claude:
 const GERAET = "geraet";
 
@@ -54,6 +54,9 @@ function aufbauen(db, bisher) {
     db.createObjectStore("grenzen", { keyPath: "ab" });
     db.createObjectStore(GERAET, { keyPath: "name" });
   }
+  // Stand 2: das Körpergewicht, je Tag höchstens ein Eintrag. Es kommt nur diese eine Tabelle dazu, alles andere
+  // bleibt, wie es ist. Klappt das nicht, bricht der Browser den ganzen Schritt ab, und der Speicher ist wie vorher.
+  if (bisher < 2) db.createObjectStore("gewichte", { keyPath: "datum" });
 }
 
 let verbindung = null; // das Versprechen auf die geöffnete Datenbank
@@ -250,7 +253,38 @@ async function zieleAus({ ziele, makro_anteile: verteilung, grenzen }, datum) {
     grenzen: Object.fromEntries(
       Object.keys(rechnen.STANDARD_GRENZEN).map((feld) => [feld, (tageswerte || rechnen.STANDARD_GRENZEN)[feld]])
     ),
+    koerper: koerperAus(anteile),
   };
+}
+
+/**
+ * Die Makros lassen sich auch nach Körpergewicht festlegen. Dann stehen in der Zeile der Verteilung zusätzlich
+ * die Ziele für Fett und Eiweiß in Gramm (modus "gewicht") und die beiden Faktoren, sobald sie vom Voreingestellten
+ * abweichen. Die Prozentwerte bleiben immer dabei: Sie gelten wieder, wenn zurück auf "Nach Prozent" gestellt wird.
+ */
+function koerperAus(zeile) {
+  const nachGewicht = Boolean(zeile) && zeile.modus === "gewicht";
+  return {
+    modus: nachGewicht ? "gewicht" : "prozent",
+    gramm: nachGewicht ? { fett: zeile.gramm_fett, eiweiss: zeile.gramm_eiweiss } : null,
+    faktoren: {
+      fett: (zeile && zeile.faktor_fett) || rechnen.STANDARD_FAKTOREN.fett,
+      eiweiss: (zeile && zeile.faktor_eiweiss) || rechnen.STANDARD_FAKTOREN.eiweiss,
+    },
+  };
+}
+
+/** Die Zeile der Verteilung, so wie sie gespeichert wird. Wer nur Prozent benutzt, bekommt sie genau wie bisher. */
+function verteilungZeile(ab, anteile, koerper) {
+  const zeile = { ab, ...anteile };
+  const { fett, eiweiss } = koerper.faktoren;
+  if (fett !== rechnen.STANDARD_FAKTOREN.fett || eiweiss !== rechnen.STANDARD_FAKTOREN.eiweiss) {
+    Object.assign(zeile, { faktor_fett: fett, faktor_eiweiss: eiweiss });
+  }
+  if (koerper.modus === "gewicht") {
+    Object.assign(zeile, { modus: "gewicht", gramm_fett: koerper.gramm.fett, gramm_eiweiss: koerper.gramm.eiweiss });
+  }
+  return zeile;
 }
 
 export function zieleFuer(datum) {
@@ -262,9 +296,12 @@ export function zielSetzen(kcal, ab) {
   return schreiben(["ziele"], ({ ziele }) => antwortAuf(ziele.put({ ab, kcal })));
 }
 
-/** Legt fest, wie sich die Kalorien auf die Makros verteilen, gültig ab dem Tag `ab`. */
+/** Legt fest, wie sich die Kalorien in Prozent auf die Makros verteilen, gültig ab dem Tag `ab`. */
 export function anteileSetzen(anteile, ab) {
-  return schreiben(["makro_anteile"], (tabellen) => antwortAuf(tabellen.makro_anteile.put({ ab, ...anteile })));
+  return schreiben(["makro_anteile"], async (tabellen) => {
+    const { faktoren } = koerperAus(await gueltigAm(tabellen.makro_anteile, ab));
+    await antwortAuf(tabellen.makro_anteile.put(verteilungZeile(ab, anteile, { modus: "prozent", gramm: null, faktoren })));
+  });
 }
 
 /** Legt die Tageswerte für Zucker und Ballaststoffe fest, gültig ab dem Tag `ab`. */
@@ -274,16 +311,64 @@ export function grenzenSetzen(tageswerte, ab) {
 
 /**
  * Alle drei in einem Zug, gültig ab dem Tag `ab`. Was sich nicht geändert hat, wird nicht noch einmal
- * gespeichert. kcal ist null, solange es noch kein Kalorienziel gibt.
+ * gespeichert. kcal ist null, solange es noch kein Kalorienziel gibt. `koerper`: ob nach Körpergewicht gerechnet
+ * wird, mit welchen Zielen und Faktoren (siehe koerperAus). Ohne diese Angabe bleibt das, wie es ist.
  */
-export function tageszieleSetzen(kcal, anteile, tageswerte, ab) {
+export function tageszieleSetzen(kcal, anteile, tageswerte, ab, koerper = null) {
   return schreiben(["ziele", "makro_anteile", "grenzen"], async (tabellen) => {
     const bisher = await zieleAus(tabellen, ab);
     const anders = (neu, alt) => Object.keys(neu).some((feld) => neu[feld] !== alt[feld]);
     if (kcal !== null && kcal !== bisher.kalorienziel) await antwortAuf(tabellen.ziele.put({ ab, kcal }));
-    if (anders(anteile, bisher.anteile)) await antwortAuf(tabellen.makro_anteile.put({ ab, ...anteile }));
+    const nach = koerper || bisher.koerper;
+    if (anders(anteile, bisher.anteile) || JSON.stringify(nach) !== JSON.stringify(bisher.koerper)) {
+      await antwortAuf(tabellen.makro_anteile.put(verteilungZeile(ab, anteile, nach)));
+    }
     if (anders(tageswerte, bisher.grenzen)) await antwortAuf(tabellen.grenzen.put({ ab, ...tageswerte }));
   });
+}
+
+// ---------------------------------------------------------------------------
+// Körpergewicht: je Tag höchstens ein Eintrag
+// ---------------------------------------------------------------------------
+
+const GEWICHT_WEG = "Diesen Eintrag gibt es nicht mehr.";
+const gewichtAus = (zeile) => ({ datum: zeile.datum, kg: rechnen.zahlAusSpeicher(zeile.kg) });
+
+/** Alle Einträge, der älteste zuerst. */
+export function gewichteHolen() {
+  return lesen(["gewichte"], async ({ gewichte }) => (await antwortAuf(gewichte.getAll())).map(gewichtAus));
+}
+
+/** Der Eintrag eines Tages oder null. */
+export function gewichtHolen(datum) {
+  return lesen(["gewichte"], async ({ gewichte }) => {
+    const zeile = await antwortAuf(gewichte.get(datum));
+    return zeile ? gewichtAus(zeile) : null;
+  });
+}
+
+/**
+ * Trägt das Gewicht für einen Tag ein. Steht dort schon eines, wird es geändert und nicht verdoppelt.
+ * `bisher`: Der Eintrag stand vorher an diesem anderen Tag und zieht um.
+ */
+export function gewichtSetzen(datum, kg, bisher = null) {
+  return schreiben(["gewichte"], async ({ gewichte }) => {
+    if (bisher !== null && bisher !== datum) await antwortAuf(gewichte.delete(bisher));
+    await antwortAuf(gewichte.put({ datum, kg: rechnen.zahlZumSpeichern(kg) }));
+  });
+}
+
+/** Entfernt den Eintrag eines Tages. Ergebnis: die Zeile, wie sie im Speicher stand. "Rückgängig" legt sie damit zurück. */
+export function gewichtLoeschen(datum) {
+  return schreiben(["gewichte"], async ({ gewichte }) => {
+    const zeile = await holen(gewichte, datum, GEWICHT_WEG);
+    await antwortAuf(gewichte.delete(datum));
+    return zeile;
+  });
+}
+
+export function gewichtZuruecklegen(datum, kg) {
+  return schreiben(["gewichte"], ({ gewichte }) => antwortAuf(gewichte.put({ datum, kg: rechnen.zahlZumSpeichern(kg) })));
 }
 
 // ---------------------------------------------------------------------------
@@ -525,13 +610,14 @@ export function allesLesen() {
 
 /**
  * Ersetzt alle Daten durch die aus einem Backup (geprüft in backup.js), in einem Zug: Geht etwas
- * schief, bleibt alles, wie es war. Der Schlüssel für Claude bleibt unberührt.
+ * schief, bleibt alles, wie es war. Der Schlüssel für Claude bleibt unberührt. Eine Tabelle, die in den
+ * Daten fehlt, ist danach leer.
  */
 export function allesErsetzen(daten, geraetWerte) {
   return schreiben([...TABELLEN, GERAET], async (tabellen) => {
     for (const name of TABELLEN) {
       await antwortAuf(tabellen[name].clear());
-      for (const zeile of daten[name]) await antwortAuf(tabellen[name].put(zeile));
+      for (const zeile of daten[name] || []) await antwortAuf(tabellen[name].put(zeile));
     }
     for (const [name, wert] of Object.entries(geraetWerte)) await antwortAuf(tabellen[GERAET].put({ name, wert }));
   });

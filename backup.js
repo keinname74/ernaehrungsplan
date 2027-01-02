@@ -1,7 +1,7 @@
 /*
  * Backup: macht aus allen Daten eine Datei und prüft eine Datei, bevor sie geladen wird.
  *
- * In der Datei stehen Lebensmittel, Einträge, Mahlzeiten und Ziele. Der Schlüssel für Claude
+ * In der Datei stehen Lebensmittel, Einträge, Mahlzeiten, Ziele und das Körpergewicht. Der Schlüssel für Claude
  * ist nie dabei: speicher.js gibt ihn für ein Backup gar nicht erst heraus.
  */
 
@@ -9,7 +9,10 @@ import * as rechnen from "./rechnen.js";
 import { TABELLEN } from "./speicher.js";
 
 const KENNUNG = "ernaehrungsplan-backup";
-const FORMAT = 1; // Form der Datei. Eine neuere als diese kann die App noch nicht lesen.
+// Form der Datei. Seit Form 2 steht auch das Körpergewicht darin, und die Makros können nach Körpergewicht
+// festgelegt sein. Ältere Dateien lassen sich weiter laden. Eine neuere als diese kann die App noch nicht lesen.
+const FORMAT = 2;
+const AELTERE_FORMEN = [1];
 const MAX_LAENGE = 60_000_000; // Zeichen; ein echtes Backup ist viel kleiner
 export const ERINNERN_NACH_TAGEN = 7;
 const TAG = 24 * 60 * 60 * 1000; // Millisekunden
@@ -93,12 +96,29 @@ const ZEILEN = {
     pruefen(rechnen.istDatum(zeile.ab) && rechnen.MAKROS.every((makro) => istGanzeZahl(zeile[makro], 0, 100)));
     pruefen(rechnen.MAKROS.reduce((bisher, makro) => bisher + zeile[makro], 0) === 100);
     const { ab, kohlenhydrate, eiweiss, fett } = zeile;
-    return { ab, kohlenhydrate, eiweiss, fett };
+    const neu = { ab, kohlenhydrate, eiweiss, fett };
+    // Nach Körpergewicht: die beiden Faktoren und, wenn so gerechnet wird, die Ziele in Gramm.
+    if ("faktor_fett" in zeile || "faktor_eiweiss" in zeile) {
+      for (const feld of ["faktor_fett", "faktor_eiweiss"]) {
+        pruefen(rechnen.istFaktor(zahlAusText(zeile[feld])));
+        neu[feld] = zeile[feld];
+      }
+    }
+    if ("modus" in zeile) {
+      const gramm = [zeile.gramm_fett, zeile.gramm_eiweiss];
+      pruefen(zeile.modus === "gewicht" && gramm.every((wert) => istGanzeZahl(wert, 0, rechnen.MAX_GRAMM_ZIEL)));
+      Object.assign(neu, { modus: "gewicht", gramm_fett: zeile.gramm_fett, gramm_eiweiss: zeile.gramm_eiweiss });
+    }
+    return neu;
   },
   grenzen(zeile) {
     const { ab, zucker, ballaststoffe } = zeile;
     pruefen(rechnen.istDatum(ab) && [zucker, ballaststoffe].every((wert) => istGanzeZahl(wert, 1, rechnen.MAX_TAGESWERT)));
     return { ab, zucker, ballaststoffe };
+  },
+  gewichte(zeile) {
+    pruefen(rechnen.istDatum(zeile.datum) && rechnen.istGewicht(zahlAusText(zeile.kg)));
+    return { datum: zeile.datum, kg: zeile.kg };
   },
 };
 
@@ -125,14 +145,16 @@ export function backupLesen(text) {
     );
   }
   const erstellt = new Date(inhalt.erstellt);
-  pruefen(inhalt.format === FORMAT && istAngabe(inhalt.daten) && !Number.isNaN(erstellt.getTime()));
+  const aelter = AELTERE_FORMEN.includes(inhalt.format);
+  pruefen((inhalt.format === FORMAT || aelter) && istAngabe(inhalt.daten) && !Number.isNaN(erstellt.getTime()));
 
   const daten = {};
   for (const tabelle of TABELLEN) {
-    const zeilen = inhalt.daten[tabelle];
+    // Ein älteres Backup kennt das Körpergewicht noch nicht. Dann gibt es dazu eben keine Einträge.
+    const zeilen = aelter && tabelle === "gewichte" && !(tabelle in inhalt.daten) ? [] : inhalt.daten[tabelle];
     pruefen(Array.isArray(zeilen) && zeilen.every(istAngabe));
     daten[tabelle] = zeilen.map(ZEILEN[tabelle]);
-    const schluessel = daten[tabelle].map((zeile) => zeile.id ?? zeile.ab);
+    const schluessel = daten[tabelle].map((zeile) => zeile.id ?? zeile.ab ?? zeile.datum);
     pruefen(new Set(schluessel).size === schluessel.length); // nichts doppelt
   }
   // Jeder Eintrag gehört zu einer Mahlzeit, und mindestens eine gibt es noch, ohne doppelte Namen.

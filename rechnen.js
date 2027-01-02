@@ -538,7 +538,9 @@ export function anteilePruefen(eingabe) {
  * Kalorienziel × Prozent ÷ 100 ÷ kcal pro Gramm.
  * Beispiel: 2000 kcal bei 50 / 30 / 20 Prozent ergeben 250 g Kohlenhydrate, 150 g Eiweiß und 44 g Fett.
  */
-export function makroZiele(kalorienziel, anteile) {
+export function makroZiele(kalorienziel, anteile, gramm = null) {
+  // Nach Körpergewicht: Fett und Eiweiß stehen in Gramm fest, die Kohlenhydrate bekommen den Rest.
+  if (gramm) return { kohlenhydrate: kohlenhydrateAus(kalorienziel, gramm) ?? 0, eiweiss: gramm.eiweiss, fett: gramm.fett };
   const ziele = {};
   for (const makro of MAKROS) {
     const gramm = zahl(kalorienziel).mal(zahl(anteile[makro])).durch(zahl(100)).durch(zahl(KCAL_PRO_GRAMM[makro]));
@@ -706,13 +708,14 @@ function vergleich(teil, ziel) {
   return ansicht;
 }
 
-/** Je Makro gegessen, Ziel und übrig (siehe vergleich). */
-function makroAnsicht(kalorienziel, anteile, summen) {
-  const ziele = kalorienziel === null ? {} : makroZiele(kalorienziel, anteile);
+/** Je Makro gegessen, Ziel und übrig (siehe vergleich). `gramm`: die Ziele nach Körpergewicht, wenn sie gelten. */
+function makroAnsicht(kalorienziel, anteile, summen, gramm = null) {
+  const ziele = kalorienziel === null ? {} : makroZiele(kalorienziel, anteile, gramm);
+  const prozent = (gramm && kalorienziel !== null && anteileAusGramm(ziele)) || anteile;
   return MAKROS.map((makro) => ({
     feld: makro,
     titel: MAKRO_TITEL[makro],
-    prozent: anteile[makro],
+    prozent: prozent[makro],
     ...vergleich(summen[makro], ziele[makro]),
   }));
 }
@@ -770,10 +773,14 @@ function naehrwertZeile(feld, zahlen, mahlzeiten) {
   };
 }
 
-/** Was der Bereich "Einstellungen" zeigt: Kalorienziel, Prozentwerte, Gramm-Ziele und Tageswerte. */
-export function einstellungenAnsicht(kalorienziel, anteile, grenzen) {
-  const ziele = kalorienziel === null ? null : makroZiele(kalorienziel, anteile);
-  return {
+/**
+ * Was der Bereich "Einstellungen" zeigt: Kalorienziel, Prozentwerte, Gramm-Ziele und Tageswerte. `koerper`: ob nach
+ * Körpergewicht gerechnet wird, mit welchen Zielen in Gramm und welchen Faktoren (siehe speicher.js).
+ */
+export function einstellungenAnsicht(kalorienziel, anteile, grenzen, koerper = null) {
+  const gramm = koerper && koerper.modus === "gewicht" ? koerper.gramm : null;
+  const ziele = kalorienziel === null ? null : makroZiele(kalorienziel, anteile, gramm);
+  const ansicht = {
     kalorienziel: kalorienziel === null ? null : String(kalorienziel),
     grenzen: Object.fromEntries(Object.keys(STANDARD_GRENZEN).map((feld) => [feld, String(grenzen[feld])])),
     anteile: Object.fromEntries(MAKROS.map((makro) => [makro, anteile[makro]])),
@@ -786,6 +793,14 @@ export function einstellungenAnsicht(kalorienziel, anteile, grenzen) {
       gramm: ziele === null ? null : String(ziele[makro]),
     })),
   };
+  if (koerper) {
+    ansicht.koerpergewicht = {
+      modus: koerper.modus,
+      gramm: gramm && { fett: String(gramm.fett), eiweiss: String(gramm.eiweiss) },
+      faktoren: Object.fromEntries(Object.entries(koerper.faktoren).map(([makro, text]) => [makro, text.replace(".", ",")])),
+    };
+  }
+  return ansicht;
 }
 
 /**
@@ -797,9 +812,10 @@ export function einstellungenAnsicht(kalorienziel, anteile, grenzen) {
  *   Eine entfernte Mahlzeit erscheint nur an Tagen, an denen noch etwas in ihr eingetragen ist.
  *   So bleiben frühere Tage, wie sie waren.
  * ziel: das Kalorienziel dieses Tages oder null
+ * gramm: die Ziele für Fett und Eiweiß in Gramm, wenn an diesem Tag nach Körpergewicht gerechnet wird, sonst null
  * Summen werden aus den genauen Werten gebildet, nicht aus den gerundeten.
  */
-export function tagesansicht(eintraege, mahlzeiten, ziel, anteile, grenzen) {
+export function tagesansicht(eintraege, mahlzeiten, ziel, anteile, grenzen, gramm = null) {
   const nachMahlzeit = new Map();
   for (const eintrag of eintraege) {
     if (!nachMahlzeit.has(eintrag.mahlzeit)) nachMahlzeit.set(eintrag.mahlzeit, []);
@@ -844,7 +860,7 @@ export function tagesansicht(eintraege, mahlzeiten, ziel, anteile, grenzen) {
 
   const tagessumme = summe(alleWerte);
   const kalorien = vergleich(tagessumme.kcal, ziel);
-  const makros = makroAnsicht(ziel, anteile, tagessumme);
+  const makros = makroAnsicht(ziel, anteile, tagessumme, gramm);
   // Die Tabelle übernimmt genau diese Zahlen. Dazu kommen Zucker und Ballaststoffe.
   const zahlen = { kcal: kalorien };
   for (const makro of makros) zahlen[makro.feld] = makro;
@@ -856,5 +872,292 @@ export function tagesansicht(eintraege, mahlzeiten, ziel, anteile, grenzen) {
     makros,
     naehrwerte: Object.keys(NAEHRWERT_TITEL).map((feld) => naehrwertZeile(feld, zahlen[feld], ansicht)),
     anzahl_eintraege: alleWerte.length,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Körpergewicht: Einträge, Verlauf und die Empfehlung für die Makros
+// ---------------------------------------------------------------------------
+
+export const GEWICHT_VON = 30; // kg
+export const GEWICHT_BIS = 300;
+const TAG_IN_MS = 24 * 60 * 60 * 1000;
+
+/** Der wievielte Tag ein Datum ist, fortlaufend gezählt. So lassen sich Tage voneinander abziehen. */
+export function tagNummer(datum) {
+  const [jahr, monat, tag] = datum.split("-").map(Number);
+  return Math.round(Date.UTC(jahr, monat - 1, tag) / TAG_IN_MS);
+}
+
+/** Gegenstück zu tagNummer: wieder ein Datum in der Form JJJJ-MM-TT. */
+export function datumVonTag(nummer) {
+  return new Date(nummer * TAG_IN_MS).toISOString().slice(0, 10);
+}
+
+/** Liegt ein Gewicht im erlaubten Bereich, mit höchstens einer Stelle nach dem Komma? */
+export function istGewicht(kg) {
+  return kg.gerundet(1).verglichenMit(kg) === 0 && !zahl(GEWICHT_VON).groesserAls(kg) && !kg.groesserAls(zahl(GEWICHT_BIS));
+}
+
+/** Prüft ein Gewicht in kg: von 30 bis 300, höchstens eine Stelle nach dem Komma. Auch "74,2 kg" geht. */
+export function gewichtPruefen(eingabe) {
+  const text = typeof eingabe === "string" ? ohneRand(ohneRand(eingabe).replace(/kg$/i, "")) : eingabe;
+  const kg = zahlLesen(text, "kg");
+  if (kg.gerundet(1).verglichenMit(kg) !== 0) {
+    throw new Eingabefehler({ kg: "Bitte höchstens eine Stelle nach dem Komma, zum Beispiel 74,2." });
+  }
+  if (!istGewicht(kg)) {
+    throw new Eingabefehler({ kg: `Bitte ein Gewicht von ${GEWICHT_VON} bis ${GEWICHT_BIS} kg eingeben.` });
+  }
+  return kg.gerundet(1);
+}
+
+/** Prüft den Tag eines Gewichtseintrags: ein echtes Datum, nicht nach heute. */
+export function gewichtsdatumPruefen(eingabe, heute, feld = "datum") {
+  const datum = datumPruefen(eingabe, feld);
+  if (datum > heute) throw new Eingabefehler({ [feld]: "Ein Tag in der Zukunft geht nicht." });
+  return datum;
+}
+
+// ----- Der Durchschnitt -----
+//
+// Gewichte haben eine Stelle nach dem Komma. Gerechnet wird darum in ganzen Zehnteln, das bleibt genau.
+
+const inZehnteln = (kg) => Number(kg.gerundet(1).ziffern);
+const ausZehnteln = (zehntel) => new Dezimal(BigInt(zehntel), 1);
+const zehntelText = (zehntel) => zahlAlsText(ausZehnteln(zehntel), 1);
+/** Der Mittelwert, kaufmännisch auf ein Zehntel gerundet. */
+const mittel = (summe, anzahl) => Math.floor((2 * summe + anzahl) / (2 * anzahl));
+
+/**
+ * Hängt an jeden Eintrag den 7-Tage-Durchschnitt: der Mittelwert aller Einträge der letzten 7 Tage bis zu
+ * diesem Tag (er selbst und die 6 Tage davor). eintraege: [{ datum, kg }], der älteste zuerst.
+ */
+function mitDurchschnitt(eintraege) {
+  const punkte = eintraege.map(({ datum, kg }) => ({ datum, tag: tagNummer(datum), zehntel: inZehnteln(kg) }));
+  let von = 0;
+  let summe = 0;
+  punkte.forEach((punkt, bis) => {
+    summe += punkt.zehntel;
+    while (punkte[von].tag < punkt.tag - 6) {
+      summe -= punkte[von].zehntel;
+      von += 1;
+    }
+    punkt.schnitt = mittel(summe, bis - von + 1);
+  });
+  return punkte;
+}
+
+/**
+ * Mit welchem Gewicht die Empfehlung rechnet: der Durchschnitt der letzten 7 Tage (heute und die 6 Tage davor).
+ * Gibt es dort keinen Eintrag, zählt der letzte, und sein Datum steht dabei. Ohne Einträge: null.
+ */
+export function gewichtsGrundlage(eintraege, heute) {
+  const bisher = eintraege.filter((eintrag) => eintrag.datum <= heute);
+  if (bisher.length === 0) return null;
+  const ab = tagNummer(heute) - 6;
+  const woche = bisher.filter((eintrag) => tagNummer(eintrag.datum) >= ab);
+  if (woche.length === 0) {
+    const letzter = bisher[bisher.length - 1];
+    return { art: "letzter", kg: letzter.kg.gerundet(1), datum: letzter.datum, anzahl: 1 };
+  }
+  const summe = woche.reduce((bisherige, eintrag) => bisherige + inZehnteln(eintrag.kg), 0);
+  return { art: "durchschnitt", kg: ausZehnteln(mittel(summe, woche.length)), datum: null, anzahl: woche.length };
+}
+
+// ----- Die Empfehlung -----
+
+// Nach Körpergewicht gerechnet: so viel Gramm je Kilogramm, solange nichts anderes eingestellt ist.
+export const STANDARD_FAKTOREN = { fett: "1", eiweiss: "1.6" };
+const FAKTOR_FELDER = { fett: "faktor_fett", eiweiss: "faktor_eiweiss" };
+export const MAX_GRAMM_ZIEL = 1500; // 300 kg mal 5 g
+
+/** Ist das ein brauchbarer Faktor: von 0,1 bis 5, höchstens zwei Stellen nach dem Komma? */
+export function istFaktor(faktor) {
+  return faktor.gerundet(2).verglichenMit(faktor) === 0 && !zahl("0.1").groesserAls(faktor) && !faktor.groesserAls(zahl(5));
+}
+
+/** Prüft die beiden Faktoren (Gramm je Kilogramm Körpergewicht). Ergebnis: { fett, eiweiss } als genaue Zahlen. */
+export function faktorenPruefen(eingabe) {
+  const fehler = {};
+  const faktoren = {};
+  for (const [makro, feld] of Object.entries(FAKTOR_FELDER)) {
+    let faktor = null;
+    try {
+      faktor = zahlLesen(eingabe[feld], feld);
+    } catch (einzelfehler) {
+      if (!(einzelfehler instanceof Eingabefehler)) throw einzelfehler;
+    }
+    if (faktor === null || !istFaktor(faktor)) fehler[feld] = "Bitte einen Wert von 0,1 bis 5 eingeben, zum Beispiel 1,6.";
+    else faktoren[makro] = faktor;
+  }
+  if (Object.keys(fehler).length > 0) throw new Eingabefehler(fehler);
+  return faktoren;
+}
+
+/** Prüft die übernommenen Ziele für Fett und Eiweiß: ganze Gramm. Fehlen sie, wurde noch nichts übernommen. */
+export function grammZielePruefen(eingabe) {
+  const gramm = {};
+  for (const makro of Object.keys(FAKTOR_FELDER)) {
+    const wert = eingabe[`gramm_${makro}`];
+    let text = "";
+    if (typeof wert === "string") text = ohneRand(wert);
+    else if (Number.isInteger(wert)) text = String(wert);
+    if (!GANZE_ZAHL.test(text) || text.length > 4 || Number(text) > MAX_GRAMM_ZIEL) {
+      throw new Eingabefehler({ makros: "Bitte zuerst die Empfehlung übernehmen." });
+    }
+    gramm[makro] = Number(text);
+  }
+  return gramm;
+}
+
+/**
+ * Was nach Fett und Eiweiß vom Kalorienziel für die Kohlenhydrate bleibt, in ganzen Gramm. Abgerundet, damit alle
+ * drei zusammen das Kalorienziel nie übersteigen. Reicht es nicht einmal für Fett und Eiweiß: null, nie eine Minuszahl.
+ */
+export function kohlenhydrateAus(kalorienziel, gramm) {
+  const rest = kalorienziel - gramm.fett * KCAL_PRO_GRAMM.fett - gramm.eiweiss * KCAL_PRO_GRAMM.eiweiss;
+  return rest < 0 ? null : Math.floor(rest / KCAL_PRO_GRAMM.kohlenhydrate);
+}
+
+/**
+ * Die Empfehlung nach Körpergewicht in ganzen Gramm: Gewicht mal Faktor, kaufmännisch gerundet.
+ * Beispiel: 74 kg mit 1 und 1,6 ergeben 74 g Fett und 118 g Eiweiß. Bei 2300 kcal bleiben 290 g Kohlenhydrate.
+ */
+export function makroEmpfehlung(kg, faktoren) {
+  const gramm = (faktor) => Number(kg.mal(faktor).gerundet(0).ziffern);
+  return { fett: gramm(faktoren.fett), eiweiss: gramm(faktoren.eiweiss) };
+}
+
+/** Wie sich die Kalorien bei Zielen in Gramm verteilen: ganze Prozent, zusammen 100. Ohne Kalorien: null. */
+export function anteileAusGramm(ziele) {
+  return kalorienAnteile(Object.fromEntries(MAKROS.map((makro) => [makro, { wert: zahl(ziele[makro]) }])));
+}
+
+// ----- Der Verlauf -----
+
+export const ZEITRAEUME = ["1M", "3M", "6M", "1J", "alles"];
+const MONATE_ZURUECK = { "1M": 1, "3M": 3, "6M": 6, "1J": 12 };
+const MONATE_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+const zweistellig = (wert) => String(wert).padStart(2, "0");
+const monatsErster = (zaehler) => `${String(Math.floor(zaehler / 12)).padStart(4, "0")}-${zweistellig((zaehler % 12) + 1)}-01`;
+
+/** Derselbe Tag so viele Monate früher. Gibt es ihn dort nicht (der 31.), zählt der letzte Tag jenes Monats. */
+function monateFrueher(datum, monate) {
+  const [jahr, monat, tag] = datum.split("-").map(Number);
+  const zaehler = jahr * 12 + (monat - 1) - monate;
+  const [zielJahr, zielMonat] = [Math.floor(zaehler / 12), (zaehler % 12) + 1];
+  const schaltjahr = (zielJahr % 4 === 0 && zielJahr % 100 !== 0) || zielJahr % 400 === 0;
+  const letzter = TAGE_IM_MONAT[zielMonat - 1] + (zielMonat === 2 && schaltjahr ? 1 : 0);
+  return `${String(zielJahr).padStart(4, "0")}-${zweistellig(zielMonat)}-${zweistellig(Math.min(tag, letzter))}`;
+}
+
+/**
+ * Die Gewichtsachse: Sie passt sich den Werten an und beginnt nicht bei 0. Eingabe in Zehnteln, Ergebnis in kg:
+ * von, bis und höchstens fünf Striche dazwischen. Mindestens 2 kg sind zu sehen, sonst wirkten 100 g riesig.
+ */
+export function gewichtsachse(kleinstes, groesstes) {
+  let [unten, oben] = [kleinstes, groesstes];
+  if (oben - unten < 20) {
+    const mitte = (oben + unten) / 2;
+    [unten, oben] = [mitte - 10, mitte + 10];
+  }
+  for (const schritt of [5, 10, 20, 50, 100, 200, 500, 1000, 2000]) {
+    const von = Math.floor(unten / schritt) * schritt;
+    const bis = Math.ceil(oben / schritt) * schritt;
+    const anzahl = (bis - von) / schritt + 1;
+    if (anzahl > 5) continue;
+    const striche = Array.from({ length: anzahl }, (_, stelle) => von + stelle * schritt);
+    return { von: von / 10, bis: bis / 10, striche: striche.map((zehntel) => ({ kg: zehntel / 10, text: zehntelText(zehntel) })) };
+  }
+  return { von: 0, bis: 400, striche: [0, 200, 400].map((kg) => ({ kg, text: String(kg) })) };
+}
+
+/**
+ * Wenige, gut lesbare Daten für die Zeitachse, je { tag, text }. Kurze Zeiträume zeigen Tag und Monat, längere den
+ * Monat und ab etwa einem halben Jahr auch das Jahr.
+ */
+export function zeitachse(von, bis) {
+  const spanne = bis - von;
+  if (spanne <= 45) {
+    const tagUndMonat = (tag) => {
+      const [, monat, imMonat] = datumVonTag(tag).split("-").map(Number);
+      return `${imMonat}.${monat}.`;
+    };
+    // Jeder Montag. Sind es zu viele, jeder zweite. Ganz kurze Zeiträume zeigen nur Anfang und Ende.
+    let tage = [];
+    for (let tag = von + ((4 - (von % 7) + 7) % 7); tag <= bis; tag += 7) tage.push(tag);
+    if (tage.length > 5) tage = tage.filter((_, stelle) => (tage.length - 1 - stelle) % 2 === 0);
+    if (tage.length < 2) tage = [...new Set([von, bis])];
+    return tage.map((tag) => ({ tag, text: tagUndMonat(tag) }));
+  }
+  // Der Erste eines Monats, so weit auseinander, dass höchstens vier Daten dastehen.
+  const [jahr, monat] = datumVonTag(von).split("-").map(Number);
+  const erste = [];
+  for (let zaehler = jahr * 12 + monat - 1; tagNummer(monatsErster(zaehler)) <= bis; zaehler += 1) {
+    const tag = tagNummer(monatsErster(zaehler));
+    if (tag >= von) erste.push({ tag, zaehler });
+  }
+  const passt = (weite) => erste.filter(({ zaehler }) => zaehler % weite === 0).length <= 4;
+  const schritt = [1, 2, 3, 6, 12, 24, 60, 120].find(passt) || 240;
+  return erste
+    .filter(({ zaehler }) => zaehler % schritt === 0)
+    .map(({ tag, zaehler }) => {
+      const jahreszahl = String(Math.floor(zaehler / 12));
+      if (schritt >= 12) return { tag, text: jahreszahl };
+      return { tag, text: spanne > 200 ? `${MONATE_KURZ[zaehler % 12]} ${jahreszahl}` : MONATE_KURZ[zaehler % 12] };
+    });
+}
+
+/**
+ * Alles, was die Seite "Gewicht" für einen Zeitraum zeigt: Start, Aktuell und Unterschied, die Punkte mit ihrem
+ * 7-Tage-Durchschnitt, die Stücke der Durchschnittslinie und beide Achsen.
+ *
+ * Der Zeitraum endet immer heute. "alles" beginnt beim ersten Eintrag und zeigt mindestens eine Woche.
+ * Die Linie verbindet nur Einträge, die höchstens 7 Tage auseinanderliegen. Über eine längere Lücke führt sie nicht.
+ * Ob es mehr oder weniger geworden ist, wird nicht bewertet: Der Unterschied hat nur ein Vorzeichen.
+ */
+export function gewichtsVerlauf(eintraege, zeitraum, heute) {
+  const alle = mitDurchschnitt(eintraege.filter((eintrag) => eintrag.datum <= heute));
+  const bis = tagNummer(heute);
+  let von = Math.min(alle.length > 0 ? alle[0].tag : bis, bis - 6);
+  if (zeitraum in MONATE_ZURUECK) von = tagNummer(monateFrueher(heute, MONATE_ZURUECK[zeitraum]));
+  const punkte = alle.filter((punkt) => punkt.tag >= von);
+  const [erster, letzter] = [punkte[0], punkte[punkte.length - 1]];
+  let unterschied = null;
+  if (erster) {
+    const zehntel = letzter.zehntel - erster.zehntel;
+    unterschied = zehntel === 0 ? "0" : `${zehntel > 0 ? "+" : MINUS}${zehntelText(Math.abs(zehntel))}`;
+  }
+  const linien = [];
+  punkte.forEach((punkt, stelle) => {
+    if (stelle > 0 && punkt.tag - punkte[stelle - 1].tag <= 7) linien[linien.length - 1].push(stelle);
+    else linien.push([stelle]);
+  });
+  // Der kleinste und der größte Wert, Tageswerte und Durchschnitt zusammen: Danach richtet sich die Gewichtsachse.
+  let [kleinstes, groesstes] = [Infinity, -Infinity];
+  for (const punkt of punkte) {
+    kleinstes = Math.min(kleinstes, punkt.zehntel, punkt.schnitt);
+    groesstes = Math.max(groesstes, punkt.zehntel, punkt.schnitt);
+  }
+  return {
+    zeitraum,
+    von: datumVonTag(von),
+    bis: heute,
+    tage: [von, bis],
+    start: erster ? { datum: erster.datum, kg: zehntelText(erster.zehntel) } : null,
+    aktuell: erster ? { datum: letzter.datum, kg: zehntelText(letzter.zehntel) } : null,
+    unterschied,
+    punkte: punkte.map((punkt) => ({
+      datum: punkt.datum,
+      tag: punkt.tag,
+      kg: punkt.zehntel / 10,
+      kg_text: zehntelText(punkt.zehntel),
+      schnitt: punkt.schnitt / 10,
+      schnitt_text: zehntelText(punkt.schnitt),
+    })),
+    linien,
+    achse: punkte.length > 0 ? gewichtsachse(kleinstes, groesstes) : null,
+    zeiten: zeitachse(von, bis),
   };
 }

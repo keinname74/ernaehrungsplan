@@ -5,17 +5,17 @@
  * Die Zeilen mit Version und Dateien schreibt werkzeug/bauen.py. Nicht von Hand ändern.
  */
 
-const FASSUNG = "2027-01-01-093f2f";
+const FASSUNG = "2027-01-01-363f54";
 // Jede Datei mit ihrer Prüfsumme. Passt eine Datei nicht dazu (zum Beispiel, weil das Internet erst
 // einen Teil der neuen Version ausliefert), wird nichts übernommen, und es bleibt bei der alten.
 const DATEIEN = {
-  "./": "sha256-bzzZoR08Ph4Edasj0yZ4wMpyOoX7qXjHncqdYDvi8sc=",
-  "stil.css": "sha256-fl98zVtTjVtsOEt+94Ss11p/W87lfCZFC15v2v6b4IE=",
-  "app.js": "sha256-VGT3DDQ2YUasbbXk86Rio2YowpBqoUyfq1d5gptgyLY=",
-  "anfragen.js": "sha256-7e+1ebkWvdU0ukLv1I3cVnZs74zgJdpt2QN8vbOujEg=",
-  "rechnen.js": "sha256-1ECbd6pkV2ZUdyebLK1tfKtY2X9l0nAJnVEedH4yeTc=",
-  "speicher.js": "sha256-hQQgI45aihZNBG8drEGN38QMMH5ngZsxFPLPbxuoZV0=",
-  "backup.js": "sha256-QG04IGR5DNYPxlqE7+S4ffunlbM8sGb6J3wFZ7GK12c=",
+  "./": "sha256-9xyNJDDlK5Byp9LxLf1RGEK5+Maj9L0LWbl6crq6PpA=",
+  "stil.css": "sha256-vQ9ljusySSkD87MSocdQuwB7NZF1cU+y7pXsUfkFhnE=",
+  "app.js": "sha256-2kmsiOw+TZpRRBIZgSwV0MAYEJcUmKS/A51Vuwrvq+U=",
+  "anfragen.js": "sha256-FI26K9nzsHVo7Otn5Z4cgiMP0auzJ+aF90sZ4OmKvo0=",
+  "rechnen.js": "sha256-s3Apo4FttK3f5j6LUMpEq07r5JxLX0dwyFr/8riDVQ8=",
+  "speicher.js": "sha256-qmoc5xcS7K2b0Yuwvak1yYRGqpv/ZHK865+AHtbC+Vo=",
+  "backup.js": "sha256-G27ppUOP3DT/77rhOU4UAMOIWjVKyMWCkMYdsEDYzfA=",
   "erkennung.js": "sha256-Juyy07dEccefiJge5ePu8M2En8djCeT2c4sgs4RjWkA=",
   "schrift/manrope.woff2": "sha256-jC3vAkwb8xqs82JK48TXASabTsPcdlwEgwg58NNrLZ4=",
   "ernaehrung.webmanifest": "sha256-x+w3Q8H5gcv3H4xjFJq/D47V1ggi12Co6qiFnrMAVQI=",

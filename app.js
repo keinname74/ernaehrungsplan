@@ -277,7 +277,16 @@ const beimOeffnen = new WeakMap(); // was in jedem Fenster stand, als es aufging
 /** Alles, was in einem Fenster eingegeben oder gewählt ist, als Text. Suche und Dateien zählen nicht. */
 function eingabenIn(fenster) {
   const felder = fenster.querySelectorAll('input:not([type="search"]):not([type="file"]):not(.tastatur-halter)');
-  return JSON.stringify([...felder].map((feld) => (feld.type === "radio" ? feld.checked : wertVon(feld).trim())));
+  return JSON.stringify([...felder].map((feld) => (feld.type === "radio" ? auswahlZaehlt(feld) : wertVon(feld).trim())));
+}
+
+/**
+ * Ob eine Auswahl als gewählt zählt. Unter "Tagesziele" zählt "Nach Körpergewicht" erst, wenn dazu auch Ziele
+ * übernommen sind. Vorher gibt es dort nichts zu speichern: Wer nur nachsieht und zurückgeht, wird nicht gefragt.
+ */
+function auswahlZaehlt(feld) {
+  if (feld.form !== $("tz-formular") || feld.name !== "modus" || $("tz-gramm-ziel-fett").value !== "") return feld.checked;
+  return feld.value === "prozent";
 }
 
 /**
@@ -918,9 +927,11 @@ async function tagLaden(still = false) {
 
   let antwort;
   let davor = null;
+  let wiegen = false; // Heute ist noch kein Gewicht eingetragen: Dann steht oben die Zeile "Gewicht eintragen".
   try {
     antwort = await api("GET", `/api/tag/${datum}`);
     if (antwort.ok) davor = await vortagHolen(antwort.inhalt);
+    if (antwort.ok && datum === heute()) wiegen = (await gewichtStandLaden()) && !gewichtStand.heute_eingetragen;
   } catch (fehler) {
     if (nummer === tagAnfrage) tagNichtGeladen(datum);
     throw fehler; // die Meldung dazu zeigt, wer tagLaden aufgerufen hat
@@ -934,7 +945,7 @@ async function tagLaden(still = false) {
   }
   const tag = antwort.inhalt;
   vortagStand = davor;
-  const inhalt = JSON.stringify([tag, davor !== null]);
+  const inhalt = JSON.stringify([tag, davor !== null, wiegen]);
   if (gezeigterTag === datum && gezeigterTagInhalt === inhalt) return; // nichts Neues: Seite so lassen
   if (gezeigterTag !== datum) naehrwerteZuklappen(); // Bei einem anderen Tag ist wieder alles zugeklappt.
   tagStand = tag;
@@ -946,6 +957,7 @@ async function tagLaden(still = false) {
   offeneZeile = null;
   $("tag-kopieren").disabled = tag.anzahl_eintraege === 0;
   $("gestern-uebernehmen").hidden = davor === null;
+  $("gewicht-eintragen").hidden = !wiegen;
   gezeigterTag = datum;
   gezeigterTagInhalt = inhalt;
 }
@@ -965,6 +977,7 @@ function tagNichtGeladen(datum) {
   $("mahlzeiten").replaceChildren();
   $("tag-kopieren").disabled = true;
   $("gestern-uebernehmen").hidden = true;
+  $("gewicht-eintragen").hidden = true;
 }
 
 // ----- Kalorien: ganz oben und am größten steht, was übrig ist -----
@@ -1238,11 +1251,13 @@ function wischAbbrechen() {
 }
 
 /**
- * Die Zeile, auf der ein Finger liegt. Rechts zählt auch der Rand neben den Mahlzeiten dazu: Ganz außen am
- * Bildschirm beginnt das Wischen besonders oft.
+ * Die Zeile, auf der ein Finger liegt: unter "Tag" ein Eintrag einer Mahlzeit, auf der Seite "Gewicht" ein Eintrag
+ * der Liste. Rechts zählt auch der Rand daneben dazu: Ganz außen am Bildschirm beginnt das Wischen besonders oft.
  */
 function zeileBei(x, y) {
-  const rechts = $("mahlzeiten").getBoundingClientRect().right - 24;
+  const unter = document.elementFromPoint(x, y);
+  const bereich = unter && unter.closest("#dialog-gewicht") ? $("gw-eintraege") : $("mahlzeiten");
+  const rechts = bereich.getBoundingClientRect().right - 24;
   const stelle = document.elementFromPoint(Math.min(x, rechts), y);
   return stelle && stelle.closest(".wisch");
 }
@@ -1252,7 +1267,7 @@ function wischBeginnen(ereignis) {
   antippenGilt = true;
   aufgesetzt = null;
   const [finger, zweiter] = ereignis.touches;
-  seiteSteht = nichtsZuScrollen();
+  seiteSteht = !oberstesFenster() && nichtsZuScrollen(); // In einem Fenster scrollt dessen Inhalt, nicht die Seite.
   if (zweiter) {
     wischAbbrechen();
     return;
@@ -1642,13 +1657,16 @@ beimAbsenden($("mg-formular"), async () => {
   await tagLaden();
 });
 
-/** Sagt kurz, was geschehen ist, mit dem Knopf "Rückgängig". Er schickt `daten` an `adresse`. */
-function rueckgaengigAnbieten(text, adresse, daten) {
+/**
+ * Sagt kurz, was geschehen ist, mit dem Knopf "Rückgängig". Er schickt `daten` an `adresse`. `danach` zeigt den
+ * neuen Stand: sonst den Tag, beim Gewicht die Seite "Gewicht".
+ */
+function rueckgaengigAnbieten(text, adresse, daten, danach = tagLaden) {
   const zuruecknehmen = async () => {
     const antwort = await api("POST", adresse, daten);
     if (antwort.ok) zeigeMeldung("Rückgängig gemacht.");
     else zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
-    await tagLaden();
+    await danach();
   };
   zeigeMeldung(text, false, { text: "Rückgängig", tun: sicher(zuruecknehmen) });
 }
@@ -2765,13 +2783,14 @@ const MAKRO_FELDER = ["kohlenhydrate", "eiweiss", "fett"];
 const GRENZEN_FELDER = ["zucker", "ballaststoffe"]; // die beiden Tageswerte in Gramm
 let einstellungenStand = null; // was die App zuletzt zu den Einstellungen geliefert hat
 
-/** Holt den neuesten Stand und schreibt ihn grau hinter die vier Punkte. Ergebnis: ob das geklappt hat. */
+/** Holt den neuesten Stand und schreibt ihn grau hinter die fünf Punkte. Ergebnis: ob das geklappt hat. */
 async function staendeLaden() {
   const einstellungen = await api("GET", "/api/einstellungen");
   const mahlzeiten = await api("GET", "/api/mahlzeiten");
   const schluessel = await api("GET", "/api/schluessel");
   const backup = await api("GET", "/api/backup");
-  if (![einstellungen, mahlzeiten, schluessel, backup].every((antwort) => antwort.ok)) return false;
+  const gewicht = await gewichtStandLaden();
+  if (!gewicht || ![einstellungen, mahlzeiten, schluessel, backup].every((antwort) => antwort.ok)) return false;
   einstellungenStand = einstellungen.inhalt;
   const { kalorienziel } = einstellungenStand;
   $("es-ziel").textContent = kalorienziel ? `${kalorienziel} kcal` : "Noch kein Ziel";
@@ -2795,6 +2814,7 @@ async function einstellungenLaden({ voraus = false } = {}) {
 const UNTERSEITEN = {
   ziele: { seite: "dialog-ziele", fuellen: zieleFuellen },
   mahlzeiten: { seite: "dialog-mahlzeiten", fuellen: mahlzeitenFuellen },
+  gewicht: { seite: "dialog-gewicht", fuellen: gewichtFuellen },
   foto: { seite: "dialog-schluessel", fuellen: schluesselFuellen },
   daten: { seite: "dialog-daten", fuellen: datenFuellen },
 };
@@ -2906,7 +2926,16 @@ async function zieleFuellen() {
   $("tz-kcal").value = einstellungenStand.kalorienziel || "";
   for (const feld of MAKRO_FELDER) $(`tz-${feld}`).value = einstellungenStand.anteile[feld];
   for (const feld of GRENZEN_FELDER) $(`tz-${feld}`).value = einstellungenStand.grenzen[feld];
+  // Nach Prozent oder nach Körpergewicht: was gilt, mit welchen Faktoren und welchen übernommenen Zielen
+  const { modus, gramm, faktoren } = einstellungenStand.koerpergewicht;
+  for (const knopf of $("tz-formular").elements.modus) knopf.checked = knopf.value === modus;
+  $("tz-faktor-fett").value = faktoren.fett;
+  $("tz-faktor-eiweiss").value = faktoren.eiweiss;
+  $("tz-gramm-ziel-fett").value = gramm ? gramm.fett : "";
+  $("tz-gramm-ziel-eiweiss").value = gramm ? gramm.eiweiss : "";
+  tzEmpfehlung = null;
   zieleAnsehen();
+  await empfehlungAnsehen();
   return true;
 }
 
@@ -2937,11 +2966,25 @@ function zieleAnsehen() {
     $(`tz-gramm-${feld}`).textContent = kcal === null ? "" : `${grammAus(kcal, prozent, feld)} g`;
   }
   summeZeigen("tz", summe);
+  // Nach Körpergewicht zählt nicht die Summe der Prozente, sondern ob Ziele übernommen sind (siehe speichernSperren).
+  const nachGewicht = nachKoerpergewicht();
+  $("tz-formular").dataset.modus = nachGewicht ? "gewicht" : "prozent";
+  if (nachGewicht) {
+    speichernSperren();
+    sicher(empfehlungAnsehen)();
+  }
 }
 
 beimAbsenden($("tz-formular"), async () => {
   const daten = {};
   for (const feld of ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER]) daten[feld] = $(`tz-${feld}`).value.trim();
+  daten.modus = nachKoerpergewicht() ? "gewicht" : "prozent";
+  if (nachKoerpergewicht()) {
+    // Die Faktoren und die übernommenen Ziele gehören nur in diesem Modus dazu. Sonst bleiben sie, wie sie sind.
+    for (const feld of ["faktor-fett", "faktor-eiweiss", "gramm-ziel-fett", "gramm-ziel-eiweiss"]) {
+      daten[$(`tz-${feld}`).name] = $(`tz-${feld}`).value.trim();
+    }
+  }
   const antwort = await api("PUT", "/api/tagesziele", daten);
   if (antwort.ok) await unterseiteGespeichert($("dialog-ziele"), "Tagesziele gespeichert. Sie gelten ab heute.");
   else fehlerZeigen($("tz-formular"), antwort.inhalt);
@@ -3249,8 +3292,11 @@ async function backupTeilen() {
 }
 
 const wieViele = (anzahl, eines, viele) => (anzahl === 1 ? `1 ${eines}` : `${anzahl} ${viele}`);
-const inhaltText = ({ lebensmittel, eintraege }) =>
-  `${lebensmittel} Lebensmittel und ${wieViele(eintraege, "Eintrag", "Einträge")}`;
+/** Was in einem Backup oder in der App steht. Gewichtseinträge stehen nur dabei, wenn es welche gibt. */
+function inhaltText({ lebensmittel, eintraege, gewichte }) {
+  if (!gewichte) return `${lebensmittel} Lebensmittel und ${eintraegeText(eintraege)}`;
+  return `${lebensmittel} Lebensmittel, ${eintraegeText(eintraege)} und ${wieViele(gewichte, "Gewichtseintrag", "Gewichtseinträge")}`;
+}
 
 /** Lädt eine Backup-Datei. Vorher wird sie geprüft, und die App fragt nach. */
 async function backupLaden(datei) {
@@ -3267,7 +3313,7 @@ async function backupLaden(datei) {
   const vom = `Das Backup vom ${DATUM_LANG.format(new Date(erstellt))} enthält ${inhaltText(backup)}.`;
   const ja = await fragen(
     "Backup laden?",
-    jetzt.lebensmittel + jetzt.eintraege > 0
+    jetzt.lebensmittel + jetzt.eintraege + jetzt.gewichte > 0
       ? `${vom} Es ersetzt alles, was jetzt in der App steht: ${inhaltText(jetzt)}, dazu Mahlzeiten und Ziele.`
       : `${vom} Auch deine Mahlzeiten und Ziele kommen daraus.`,
     "Backup laden"
@@ -3602,7 +3648,12 @@ async function entwurfOeffnen(entwurf) {
 
   if (felder["dialog-ziele"]) {
     await unterseiteOeffnen("ziele");
-    fuellen("dialog-ziele", ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER]);
+    fuellen("dialog-ziele", ["kcal", ...MAKRO_FELDER, ...GRENZEN_FELDER, "faktor_fett", "faktor_eiweiss", "gramm_fett", "gramm_eiweiss"]);
+    // Ein Merkzettel aus einer älteren Version kennt diese Wahl noch nicht. Dann bleibt gewählt, was gespeichert ist.
+    const gemerkt = felder["dialog-ziele"].modus;
+    if (gemerkt === "prozent" || gemerkt === "gewicht") {
+      for (const knopf of $("tz-formular").elements.modus) knopf.checked = knopf.value === gemerkt;
+    }
     zieleAnsehen();
     if (felder["dialog-raeder"]) {
       raederOeffnen();
@@ -3757,6 +3808,453 @@ function feldFreihalten() {
 }
 
 // ---------------------------------------------------------------------------
+// Körpergewicht: eintragen, Verlauf ansehen, Einträge ändern und entfernen
+// ---------------------------------------------------------------------------
+
+let gewichtStand = null; // der letzte Eintrag und ob für heute schon einer da ist (siehe "/api/gewicht")
+
+/** Holt den neuesten Stand und schreibt ihn hinter den Punkt "Gewicht" in den Einstellungen. Ergebnis: ob das geklappt hat. */
+async function gewichtStandLaden() {
+  const antwort = await api("GET", "/api/gewicht");
+  if (!antwort.ok) return false;
+  gewichtStand = antwort.inhalt;
+  const { letzter } = gewichtStand;
+  $("es-gewicht").textContent = letzter ? `${letzter.kg} kg` : "Noch kein Eintrag";
+  return true;
+}
+
+/** Nach jeder Änderung am Gewicht zeigt alles, was davon abhängt, den neuen Stand. */
+async function gewichtGeaendert() {
+  await gewichtStandLaden();
+  if ($("dialog-gewicht").open) await gewichtLaden();
+  if ($("dialog-ziele").open) await empfehlungAnsehen();
+  await tagLaden(true); // Unter "Tag" steht die Zeile "Gewicht eintragen" nur, solange für heute nichts eingetragen ist.
+}
+
+// ----- Fläche: Gewicht eintragen oder ändern -----
+
+let wgBisher = null; // der Tag des Eintrags, der geändert wird. null: Es ist ein neuer.
+let wgAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf den Hinweis ändern.
+
+/** Öffnet die Fläche: für heute mit dem letzten Wert, oder mit einem Eintrag zum Ändern. Der Wert ist markiert. */
+function wiegenOeffnen(eintrag = null) {
+  const letzter = gewichtStand && gewichtStand.letzter;
+  wgBisher = eintrag ? eintrag.datum : null;
+  $("wg-titel").textContent = eintrag ? "Gewicht ändern" : "Gewicht eintragen";
+  fehlerLeeren($("wg-formular"));
+  $("wg-kg").value = eintrag ? eintrag.kg : letzter ? letzter.kg : "";
+  $("wg-datum").max = heute(); // Ein Tag in der Zukunft lässt sich nicht wählen.
+  $("wg-datum").value = eintrag ? eintrag.datum : heute();
+  $("wg-hinweis").hidden = true;
+  wgAnfrage += 1;
+  tastaturErwarten();
+  fensterOeffnen($("dialog-wiegen"));
+  insFeld($("wg-kg")); // wie bei der Menge: Die Tastatur geht sofort auf, und die erste Ziffer ersetzt den Wert.
+  sicher(wiegenAnsehen)();
+}
+
+/** Je Tag gibt es einen Eintrag. Steht für den gewählten Tag schon einer da, sagt die Fläche das: Speichern ändert ihn. */
+async function wiegenAnsehen() {
+  const datum = $("wg-datum").value;
+  const nummer = ++wgAnfrage;
+  let text = "";
+  if (istDatum(datum) && datum !== wgBisher) {
+    const antwort = await api("GET", `/api/gewicht/${datum}`);
+    if (nummer !== wgAnfrage) return;
+    if (antwort.ok && antwort.inhalt.kg !== null) {
+      text = `Für diesen Tag stehen schon ${antwort.inhalt.kg} kg da. Speichern ändert den Eintrag.`;
+    }
+  }
+  textSetzen($("wg-hinweis"), text);
+  $("wg-hinweis").hidden = text === "";
+}
+
+beimAbsenden($("wg-formular"), async () => {
+  const datum = $("wg-datum").value;
+  if (!istDatum(datum)) {
+    fehlerZeigen($("wg-formular"), { felder: { datum: "Bitte ein Datum wählen." } });
+    return;
+  }
+  const antwort = await api("PUT", `/api/gewicht/${datum}`, { kg: $("wg-kg").value, bisher: wgBisher });
+  if (!antwort.ok) {
+    fehlerZeigen($("wg-formular"), antwort.inhalt);
+    return;
+  }
+  $("dialog-wiegen").close();
+  // Auf der Seite "Gewicht" sieht man den neuen Eintrag sofort. Sonst sagt es eine kurze Meldung.
+  if (!$("dialog-gewicht").open && !$("dialog-ziele").open) zeigeMeldung("Gewicht gespeichert.");
+  await gewichtGeaendert();
+});
+
+// ----- Seite "Gewicht": Zeitraum, drei Zahlen, Diagramm und die Liste der Einträge -----
+
+const ZEITRAUM = "ernaehrung-gewicht-zeitraum"; // welcher Zeitraum zuletzt gewählt war, nur auf diesem Gerät
+const ZEITRAEUME = ["1M", "3M", "6M", "1J", "alles"];
+const DATUM_ABLESEN = new Intl.DateTimeFormat("de-DE", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+let gwVerlauf = null; // was die App zuletzt zum Verlauf geliefert hat
+let gwGewaehlt = null; // welcher Punkt im Diagramm gerade abgelesen wird: seine Stelle in gwVerlauf.punkte
+let gwAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Seite ändern.
+
+function gewaehlterZeitraum() {
+  const gemerkt = merkzettel.lesen("localStorage", ZEITRAUM);
+  return ZEITRAEUME.includes(gemerkt) ? gemerkt : "3M";
+}
+
+/** Holt den Verlauf für den gewählten Zeitraum und zeigt ihn. Ergebnis: ob das geklappt hat. */
+async function gewichtLaden() {
+  const nummer = ++gwAnfrage;
+  const antwort = await api("GET", `/api/gewicht/verlauf/${gewaehlterZeitraum()}`);
+  if (nummer !== gwAnfrage) return true; // eine neuere Anfrage ist schon unterwegs
+  if (!antwort.ok) return false;
+  gwVerlauf = antwort.inhalt;
+  gwGewaehlt = null;
+  gewichtZeigen();
+  return true;
+}
+
+/** Füllt die Seite, bevor sie aufgeht. */
+async function gewichtFuellen() {
+  const geklappt = (await gewichtStandLaden()) && (await gewichtLaden());
+  if (!geklappt) zeigeMeldung("Das Gewicht konnte nicht geladen werden.", true);
+  return geklappt;
+}
+
+function gewichtZeigen() {
+  const { zeitraum, start, aktuell, unterschied, punkte, eintraege } = gwVerlauf;
+  for (const knopf of $("gw-zeitraum").children) {
+    knopf.setAttribute("aria-pressed", String(knopf.dataset.zeitraum === zeitraum));
+  }
+  // Start, Aktuell und Unterschied: alle in derselben Farbe. Mehr oder weniger wird nicht gewertet.
+  const zahl = (feld, text) => {
+    $(feld).replaceChildren(...(text === null ? ["–"] : [text, el("span", { klasse: "gw-kg-klein", text: " kg" })]));
+  };
+  zahl("gw-start", start && start.kg);
+  zahl("gw-aktuell", aktuell && aktuell.kg);
+  zahl("gw-unterschied", unterschied);
+
+  let leer = "";
+  if (eintraege.length === 0) leer = "Noch kein Gewicht eingetragen. Das Plus oben rechts trägt das erste ein.";
+  else if (punkte.length === 0) leer = "In diesem Zeitraum gibt es keine Einträge.";
+  textSetzen($("gw-leer"), leer);
+  $("gw-leer").hidden = leer === "";
+  $("gw-bild").hidden = leer !== "";
+  $("gw-ablesen").hidden = leer !== "";
+  ablesenZeigen();
+  diagrammZeichnen();
+
+  $("gw-block-eintraege").hidden = eintraege.length === 0;
+  $("gw-eintraege").hidden = eintraege.length === 0;
+  $("gw-eintraege").replaceChildren(el("ul", { klasse: "zeilen" }, ...eintraege.map(gewichtZeile)));
+  wisch = null; // Die Zeilen sind neu, und alle sind zu.
+  offeneZeile = null;
+}
+
+/** Ein Eintrag: Tag und Gewicht. Antippen öffnet die Fläche zum Ändern. Nach links gewischt kommt "Entfernen" zum Vorschein. */
+function gewichtZeile(eintrag) {
+  const knopf = el(
+    "button",
+    { type: "button", klasse: "zeilenkopf eintrag", "aria-haspopup": "dialog", onclick: () => wiegenOeffnen(eintrag) },
+    el("span", { klasse: "gw-tag", text: datumLang(eintrag.datum) }),
+    el("span", { klasse: "gw-kg", text: `${eintrag.kg} kg` })
+  );
+  const weg = el(
+    "button",
+    {
+      type: "button",
+      klasse: "wisch-weg",
+      tabindex: "-1",
+      "aria-label": `Gewicht vom ${datumLang(eintrag.datum)} entfernen`,
+      onclick: () => sicher(gewichtEntfernen)(eintrag, zeile),
+    },
+    el("span", { text: "Entfernen" })
+  );
+  const zeile = el("li", { klasse: "zeile" }, el("div", { klasse: "wisch" }, knopf, weg));
+  return zeile;
+}
+
+/** Entfernt den Eintrag ohne Rückfrage. Dafür lässt er sich gleich danach zurückholen, wie bei den Einträgen unter "Tag". */
+async function gewichtEntfernen(eintrag, zeile) {
+  const kachel = $("gw-eintraege");
+  const hoehe = kachel.offsetHeight;
+  const platz = [...zeile.parentElement.children].indexOf(zeile);
+  const zurueckholen = () => {
+    zeile.inert = false;
+    zeile.firstElementChild.classList.remove("weit");
+    zeileSchieben(zeile.firstElementChild, 0);
+  };
+  zeile.inert = true; // Ein zweites Antippen zählt nicht mehr.
+  offeneZeile = null;
+  zeileSchieben(zeile.firstElementChild, "-100%");
+  let antwort;
+  try {
+    const hinaus = new Promise((weiter) => setTimeout(weiter, OHNE_BEWEGUNG.matches ? 0 : GLEITEN_MS));
+    [antwort] = await Promise.all([api("DELETE", `/api/gewicht/${eintrag.datum}`), hinaus]);
+  } catch (fehler) {
+    zurueckholen();
+    throw fehler;
+  }
+  if (!antwort.ok) {
+    zurueckholen();
+    zeigeMeldung(antwort.inhalt.fehler || "Das hat nicht geklappt.", true);
+    return;
+  }
+  await gewichtGeaendert();
+  if (!zeile.isConnected && !kachel.hidden) lueckeSchliessen(zeile, platz, kachel, hoehe - kachel.offsetHeight);
+  const text = `Gewicht vom ${DATUM_OHNE_WOCHENTAG.format(ausText(eintrag.datum))} entfernt.`;
+  rueckgaengigAnbieten(text, "/api/gewicht/zuruecklegen", { eintrag: antwort.inhalt.eintrag }, gewichtGeaendert);
+}
+
+// ----- Das Diagramm -----
+//
+// Die Tageswerte sind blasse Punkte, der Durchschnitt aus 7 Tagen ist die grüne Linie. Was wo steht, rechnet
+// rechnen.js aus (gewichtsVerlauf). Hier wird es nur auf die Breite des Bildschirms übertragen und gezeichnet.
+
+const BILD_NETZ = "http://www.w3.org/2000/svg";
+const BILD_HOCH = 210; // so hoch ist das Diagramm in Pixeln
+const BILD_RAND = { links: 38, rechts: 10, oben: 10, unten: 26 }; // Platz für die Zahlen links und die Daten unten
+let gwMasse = null; // wie das Diagramm zuletzt gezeichnet wurde: seine Breite und wie aus Tag und Gewicht ein Ort wird
+
+function bildteil(art, eigenschaften, ...kinder) {
+  const teil = document.createElementNS(BILD_NETZ, art);
+  for (const [name, wert] of Object.entries(eigenschaften || {})) {
+    if (name === "text") teil.textContent = wert;
+    else teil.setAttribute(name, wert);
+  }
+  teil.append(...kinder);
+  return teil;
+}
+
+function diagrammZeichnen() {
+  const halter = $("gw-bild");
+  const breit = Math.round(halter.clientWidth);
+  if (!gwVerlauf || gwVerlauf.punkte.length === 0 || breit < 120) {
+    halter.replaceChildren(); // nichts zu zeigen, oder die Seite ist noch nicht zu sehen
+    gwMasse = null;
+    return;
+  }
+  const { punkte, linien, achse, zeiten, tage } = gwVerlauf;
+  const [links, rechts, oben, unten] = [BILD_RAND.links, breit - BILD_RAND.rechts, BILD_RAND.oben, BILD_HOCH - BILD_RAND.unten];
+  const spanne = Math.max(1, tage[1] - tage[0]);
+  const auf = (zahl) => Math.round(zahl * 10) / 10;
+  const x = (tag) => auf(links + ((tag - tage[0]) / spanne) * (rechts - links));
+  const y = (kg) => auf(unten - ((kg - achse.von) / (achse.bis - achse.von)) * (unten - oben));
+  gwMasse = { breit, x, y, tagBei: (ort) => tage[0] + ((ort - links) / (rechts - links)) * spanne, oben, unten };
+
+  const netz = bildteil("g", { class: "gw-netz" });
+  for (const strich of achse.striche) {
+    netz.append(
+      bildteil("line", { x1: links, x2: rechts, y1: y(strich.kg), y2: y(strich.kg) }),
+      bildteil("text", { x: links - 8, y: y(strich.kg), dy: "0.35em", "text-anchor": "end", text: strich.text })
+    );
+  }
+  for (const strich of zeiten) {
+    const ort = x(strich.tag);
+    // Ganz am Rand steht das Datum nicht mittig unter seinem Strich, sonst ragte es hinaus.
+    let anker = "middle";
+    if (ort < links + 28) anker = "start";
+    else if (ort > rechts - 28) anker = "end";
+    netz.append(
+      bildteil("line", { x1: ort, x2: ort, y1: unten, y2: unten + 4 }),
+      bildteil("text", { x: ort, y: BILD_HOCH - 6, "text-anchor": anker, text: strich.text })
+    );
+  }
+
+  const radius = punkte.length > 250 ? 1.5 : 2.2;
+  const tageswerte = bildteil("g", { class: "gw-punkte" }, ...punkte.map((punkt) => bildteil("circle", { cx: x(punkt.tag), cy: y(punkt.kg), r: radius })));
+  // Die Linie verbindet nur, was höchstens 7 Tage auseinanderliegt. Ein einzelner Eintrag ist ein einzelner Punkt.
+  const schnitt = bildteil("g", { class: "gw-schnitt" });
+  for (const stueck of linien) {
+    if (stueck.length === 1) {
+      schnitt.append(bildteil("circle", { class: "gw-einzeln", cx: x(punkte[stueck[0]].tag), cy: y(punkte[stueck[0]].schnitt), r: 3.5 }));
+    } else {
+      const weg = stueck.map((stelle, nummer) => `${nummer ? "L" : "M"}${x(punkte[stelle].tag)} ${y(punkte[stelle].schnitt)}`).join("");
+      schnitt.append(bildteil("path", { class: "gw-linie", d: weg }));
+    }
+  }
+  const zeiger = bildteil(
+    "g",
+    { class: "gw-zeiger", id: "gw-zeiger", visibility: "hidden" },
+    bildteil("line", { y1: oben, y2: unten }),
+    bildteil("circle", { class: "gw-zeiger-tag", r: 4.5 }),
+    bildteil("circle", { class: "gw-zeiger-schnitt", r: 4.5 })
+  );
+  const von = DATUM_OHNE_WOCHENTAG.format(ausText(punkte[0].datum));
+  const bis = DATUM_OHNE_WOCHENTAG.format(ausText(punkte[punkte.length - 1].datum));
+  const bild = bildteil(
+    "svg",
+    { viewBox: `0 0 ${breit} ${BILD_HOCH}`, width: breit, height: BILD_HOCH, role: "img", "aria-label": `Gewicht vom ${von} bis ${bis}. Die einzelnen Werte stehen in der Liste darunter.` },
+    netz,
+    tageswerte,
+    schnitt,
+    zeiger
+  );
+  halter.replaceChildren(bild);
+  zeigerSetzen();
+}
+
+/** Stellt den Strich und die beiden hervorgehobenen Punkte auf den Eintrag, der gerade abgelesen wird. */
+function zeigerSetzen() {
+  const zeiger = $("gw-zeiger");
+  if (!zeiger || !gwMasse) return;
+  const punkt = gwGewaehlt === null ? null : gwVerlauf.punkte[gwGewaehlt];
+  zeiger.setAttribute("visibility", punkt ? "visible" : "hidden");
+  if (!punkt) return;
+  const [strich, tag, schnitt] = zeiger.children;
+  const ort = gwMasse.x(punkt.tag);
+  strich.setAttribute("x1", ort);
+  strich.setAttribute("x2", ort);
+  tag.setAttribute("cx", ort);
+  tag.setAttribute("cy", gwMasse.y(punkt.kg));
+  schnitt.setAttribute("cx", ort);
+  schnitt.setAttribute("cy", gwMasse.y(punkt.schnitt));
+}
+
+/**
+ * Die Zeile über dem Diagramm. Solange nichts angetippt ist, erklärt sie Punkte und Linie. Sonst stehen dort das
+ * Datum und die beiden Werte des angetippten Tages, mit denselben Zeichen davor.
+ */
+function ablesenZeigen() {
+  const punkt = gwVerlauf && gwGewaehlt !== null ? gwVerlauf.punkte[gwGewaehlt] : null;
+  const zeichenFuer = (art) => el("span", { klasse: `gw-zeichen ${art}`, "aria-hidden": "true" });
+  const teile = punkt
+    ? [
+        el("span", { klasse: "gw-ablesen-tag", text: DATUM_ABLESEN.format(ausText(punkt.datum)) }),
+        el("span", {}, zeichenFuer("tageswert"), el("b", { text: `${punkt.kg_text} kg` })),
+        el("span", {}, zeichenFuer("schnitt"), el("span", { klasse: "nur-vorlesen", text: "Durchschnitt aus 7 Tagen: " }), `${punkt.schnitt_text} kg`),
+      ]
+    : [el("span", {}, zeichenFuer("tageswert"), "Tageswert"), el("span", {}, zeichenFuer("schnitt"), "Durchschnitt aus 7 Tagen")];
+  $("gw-ablesen").replaceChildren(...teile);
+}
+
+/** Der Eintrag, der dieser Stelle auf dem Bildschirm am nächsten liegt: seine Stelle in der Liste der Punkte. */
+function punktBei(ort) {
+  const { punkte } = gwVerlauf;
+  const tag = gwMasse.tagBei(ort - $("gw-bild").getBoundingClientRect().left);
+  let [von, bis] = [0, punkte.length - 1];
+  while (bis - von > 1) {
+    const mitte = Math.floor((von + bis) / 2);
+    if (punkte[mitte].tag < tag) von = mitte;
+    else bis = mitte;
+  }
+  return Math.abs(punkte[von].tag - tag) <= Math.abs(punkte[bis].tag - tag) ? von : bis;
+}
+
+// Tippen oder Ziehen auf dem Diagramm zeigt Datum und Wert. Nach oben und unten scrollt die Seite dabei wie immer
+// (siehe touch-action in stil.css).
+let gwLiegtAuf = false;
+
+function diagrammAblesen(ereignis) {
+  if (!gwMasse || !ereignis.isPrimary) return;
+  const stelle = punktBei(ereignis.clientX);
+  if (stelle === gwGewaehlt) return;
+  gwGewaehlt = stelle;
+  zeigerSetzen();
+  ablesenZeigen();
+}
+
+$("gw-bild").addEventListener("pointerdown", (ereignis) => {
+  gwLiegtAuf = true;
+  diagrammAblesen(ereignis);
+});
+$("gw-bild").addEventListener("pointermove", (ereignis) => {
+  if (gwLiegtAuf || ereignis.pointerType === "mouse") diagrammAblesen(ereignis);
+});
+for (const art of ["pointerup", "pointercancel", "pointerleave"]) {
+  $("gw-bild").addEventListener(art, () => {
+    gwLiegtAuf = false;
+  });
+}
+
+// Wird die Seite breiter oder schmaler (oder geht sie gerade erst auf), passt sich das Diagramm an.
+if (window.ResizeObserver) {
+  new ResizeObserver(() => {
+    if (!gwMasse || gwMasse.breit !== Math.round($("gw-bild").clientWidth)) diagrammZeichnen();
+  }).observe($("gw-bild"));
+}
+
+for (const knopf of $("gw-zeitraum").children) {
+  knopf.addEventListener(
+    "click",
+    sicher(async () => {
+      merkzettel.schreiben("localStorage", ZEITRAUM, knopf.dataset.zeitraum);
+      await gewichtLaden();
+    })
+  );
+}
+$("gw-neu").addEventListener("click", () => wiegenOeffnen());
+$("gewicht-eintragen").addEventListener("click", () => wiegenOeffnen());
+for (const art of ["input", "change"]) $("wg-datum").addEventListener(art, sicher(wiegenAnsehen));
+
+// ----- Seite "Tagesziele": die Makros nach Körpergewicht -----
+//
+// Fett und Eiweiß sind Gewicht mal Faktor, die Kohlenhydrate bekommen, was vom Kalorienziel bleibt. Die Empfehlung
+// rechnet rechnen.js aus. Zum Ziel wird sie erst mit "Übernehmen" und danach "Speichern".
+
+let tzEmpfehlung = null; // was die App zuletzt zur Empfehlung geliefert hat
+let tzAnfrage = 0; // laufende Nummer: Nur die neueste Anfrage darf die Seite ändern.
+
+const nachKoerpergewicht = () => auswahlWert($("tz-formular"), "modus") === "gewicht";
+
+/** Fragt die Empfehlung für das ab, was gerade in den Feldern steht, und zeigt sie. */
+async function empfehlungAnsehen() {
+  const nummer = ++tzAnfrage;
+  const antwort = await api("POST", "/api/makro-empfehlung", {
+    kcal: wertVon($("tz-kcal")),
+    faktor_fett: wertVon($("tz-faktor-fett")),
+    faktor_eiweiss: wertVon($("tz-faktor-eiweiss")),
+    gramm_fett: $("tz-gramm-ziel-fett").value,
+    gramm_eiweiss: $("tz-gramm-ziel-eiweiss").value,
+  });
+  if (nummer !== tzAnfrage || !antwort.ok) return;
+  tzEmpfehlung = antwort.inhalt;
+  empfehlungZeigen();
+}
+
+function empfehlungZeigen() {
+  const { grundlage, empfehlung, ziel, neu, hinweis, kcal, faktoren_lesbar: lesbar } = tzEmpfehlung;
+  $("tz-formular").dataset.gewicht = grundlage ? "mit" : "ohne";
+  if (grundlage) {
+    // Gerechnet wird mit dem Durchschnitt der letzten 7 Tage. Gibt es dort keinen Eintrag, zählt der letzte.
+    const art = grundlage.art === "durchschnitt" ? "Durchschnitt der letzten 7 Tage" : `Letzter Eintrag vom ${DATUM_KURZ.format(ausText(grundlage.datum))}`;
+    textSetzen($("tz-kg"), grundlage.kg);
+    textSetzen($("tz-kg-art"), art);
+  }
+  for (const feld of MAKRO_FELDER) {
+    const gramm = empfehlung ? empfehlung[feld] : null;
+    textSetzen($(`tz-empf-${feld}`), gramm === null ? "–" : gramm);
+    $(`tz-empf-${feld}`).nextElementSibling.hidden = gramm === null; // Hinter einem Strich steht keine Einheit.
+    textSetzen($(`tz-empf-anteil-${feld}`), empfehlung && empfehlung.anteile ? `${empfehlung.anteile[feld]} %` : "");
+  }
+  // Der Satz unter der Empfehlung: was gerade gilt und ob sich etwas übernehmen lässt.
+  let text = "Übernommen.";
+  if (!lesbar) text = "Bitte für beide Faktoren eine Zahl von 0,1 bis 5 eingeben.";
+  else if (kcal === null) text = "Trag oben ein Kalorienziel ein.";
+  else if (hinweis) text = hinweis;
+  else if (!ziel) text = "Noch nicht übernommen.";
+  else if (neu) text = `Neue Empfehlung verfügbar. Bisher: ${ziel.kohlenhydrate === null ? "–" : ziel.kohlenhydrate} g Kohlenhydrate, ${ziel.eiweiss} g Eiweiß, ${ziel.fett} g Fett.`;
+  textSetzen($("tz-empf-stand"), grundlage ? text : "");
+  $("tz-uebernehmen").disabled = !(empfehlung && empfehlung.reicht && (!ziel || neu));
+  speichernSperren();
+}
+
+/** Der grüne Knopf oben rechts: nach Prozent nur bei genau 100 %, nach Körpergewicht nur mit übernommenen Zielen, die zum Kalorienziel passen. */
+function speichernSperren() {
+  if (!nachKoerpergewicht()) return; // Das regelt dort summeZeigen.
+  const geht = Boolean(tzEmpfehlung && tzEmpfehlung.ziel && tzEmpfehlung.ziel.reicht && tzEmpfehlung.faktoren_lesbar);
+  for (const knopf of $("tz-formular").querySelectorAll('[type="submit"]')) knopf.disabled = !geht;
+}
+
+$("tz-uebernehmen").addEventListener("click", () => {
+  const { empfehlung } = tzEmpfehlung || {};
+  if (!empfehlung || !empfehlung.reicht) return;
+  $("tz-gramm-ziel-fett").value = empfehlung.fett;
+  $("tz-gramm-ziel-eiweiss").value = empfehlung.eiweiss;
+  // Das zählt als Eingabe: Die Seite fragt nach, bevor sie ohne Speichern zugeht.
+  $("tz-gramm-ziel-fett").dispatchEvent(new Event("input", { bubbles: true }));
+});
+$("tz-wiegen").addEventListener("click", () => wiegenOeffnen());
+
+// ---------------------------------------------------------------------------
 // Knöpfe verbinden und starten
 // ---------------------------------------------------------------------------
 
@@ -3851,10 +4349,13 @@ $("mg-menge").addEventListener("input", sicher(mengeAnsehen));
 
 // Wird eine Mahlzeit oder ein Eintrag angetippt, ist die Stelle kurz dunkler. Beginnt der Finger stattdessen zu
 // scrollen, passiert das nicht: In stil.css erscheint der Ton erst einen Augenblick nach dem Aufsetzen.
-$("mahlzeiten").addEventListener("pointerdown", (ereignis) => {
-  const stelle = ereignis.target.closest(".mahlzeit-kopf, .eintrag");
-  if (stelle && !offeneZeile) stelle.classList.add("angetippt"); // Ist eine Zeile offen, geht sie nur zu.
-});
+// Dasselbe gilt für die Einträge auf der Seite "Gewicht".
+for (const liste of [$("mahlzeiten"), $("gw-eintraege")]) {
+  liste.addEventListener("pointerdown", (ereignis) => {
+    const stelle = ereignis.target.closest(".mahlzeit-kopf, .eintrag");
+    if (stelle && !offeneZeile) stelle.classList.add("angetippt"); // Ist eine Zeile offen, geht sie nur zu.
+  });
+}
 for (const [art, nachher] of [["pointerup", 160], ["pointercancel", 0]]) {
   document.addEventListener(art, () => {
     const stelle = document.querySelector(".angetippt");
@@ -3871,14 +4372,15 @@ document.addEventListener("touchcancel", () => {
   wischAbbrechen();
   antippenGilt = true;
 });
-window.addEventListener(
-  "scroll",
-  () => {
-    zuletztGescrollt = performance.now();
-    if (wisch || offeneZeile) wischAbbrechen();
-  },
-  { passive: true }
-);
+const seiteGescrollt = () => {
+  zuletztGescrollt = performance.now();
+  if (wisch || offeneZeile) wischAbbrechen();
+};
+window.addEventListener("scroll", seiteGescrollt, { passive: true });
+// Dasselbe auf der Seite "Gewicht": Dort lassen sich die Einträge der Liste genauso zur Seite wischen.
+const gwInhalt = $("dialog-gewicht").querySelector(".fensterinhalt");
+gwInhalt.addEventListener("touchmove", wischBewegen, { passive: false });
+gwInhalt.addEventListener("scroll", seiteGescrollt, { passive: true });
 document.addEventListener(
   "click",
   (ereignis) => {

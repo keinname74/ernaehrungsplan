@@ -122,6 +122,12 @@
           <p id="erinnerung-text"></p>
           <button type="button" class="knopf klein" id="erinnerung-speichern">Backup speichern</button>
         </div>
+        <!-- Nur am heutigen Tag, und nur, solange für heute noch kein Gewicht eingetragen ist. Öffnet die Fläche
+             "Gewicht eintragen" (dialog-wiegen). -->
+        <button type="button" class="gewicht-zeile" id="gewicht-eintragen" aria-haspopup="dialog" hidden>
+          <span>Gewicht eintragen</span>
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>
+        </button>
         <div class="tag">
           <div class="spalte">
             <section class="tafel kalorien" aria-labelledby="titel-kalorien">
@@ -191,6 +197,11 @@
                 <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4.2 3.8v4.3a3.6 3.6 0 0 0 7.2 0V3.8M7.8 3.8v16.4M19 20.2V3.8c-2.7 1.5-3.9 4.6-3.9 8.3 0 1.2.6 1.8 1.6 1.8H19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 <span class="es-name">Mahlzeiten</span>
                 <span class="es-stand" id="es-mahlzeiten"></span>
+              </button>
+              <button type="button" class="es-punkt" data-unterseite="gewicht">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><rect x="3.8" y="3.8" width="16.4" height="16.4" rx="4.4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.1 10.8a5.3 5.3 0 0 1 7.8 0M12 10.1l1.8-2.3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                <span class="es-name">Gewicht</span>
+                <span class="es-stand" id="es-gewicht"></span>
               </button>
             </div>
             <div class="es-gruppe">
@@ -589,8 +600,15 @@
           </div>
 
           <h3 class="angaben-titel" id="tz-block-makros">Makro-Verteilung</h3>
-          <!-- Antippen öffnet die Fläche mit den drei Rädern (dialog-raeder). -->
-          <div class="angaben" role="group" aria-labelledby="tz-block-makros">
+          <!-- Die Makros gelten entweder nach Prozent (wie bisher) oder nach Körpergewicht. Was gerade nicht
+               gewählt ist, blendet stil.css aus (data-modus am Formular). -->
+          <div class="wahlleiste breit tz-modus" role="radiogroup" aria-labelledby="tz-block-makros">
+            <label><input type="radio" name="modus" value="prozent" checked><span>Nach Prozent</span></label>
+            <label><input type="radio" name="modus" value="gewicht"><span>Nach Körpergewicht</span></label>
+          </div>
+
+          <!-- Nach Prozent: Antippen öffnet die Fläche mit den drei Rädern (dialog-raeder). -->
+          <div class="angaben nur-prozent" role="group" aria-labelledby="tz-block-makros">
             <button type="button" class="feld rad-zeile" aria-haspopup="dialog">
               <span class="feld-text feld-titel"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</span>
               <span class="mit-einheit"><span class="rad-wert" id="tz-wert-kohlenhydrate"></span><span class="einheit">%</span></span>
@@ -611,8 +629,73 @@
             <input type="hidden" id="tz-eiweiss" name="eiweiss">
             <input type="hidden" id="tz-fett" name="fett">
           </div>
-          <p class="einstellung-summe" id="tz-summe" aria-live="polite"></p>
-          <p class="fehler" data-fehler="summe" hidden></p>
+          <p class="einstellung-summe nur-prozent" id="tz-summe" aria-live="polite"></p>
+          <p class="fehler nur-prozent" data-fehler="summe" hidden></p>
+
+          <!-- Nach Körpergewicht: Fett und Eiweiß sind Gewicht mal Faktor, die Kohlenhydrate bekommen den Rest. Ohne
+               Gewicht steht hier nur der Weg zum ersten Eintrag (data-gewicht am Formular). -->
+          <div class="angaben nur-gewicht ohne-gewicht">
+            <button type="button" class="feld tz-wiegen" id="tz-wiegen" aria-haspopup="dialog">
+              <span class="feld-text feld-titel">Trag zuerst dein Gewicht ein</span>
+              <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg>
+            </button>
+          </div>
+          <div class="angaben nur-gewicht mit-gewicht" role="group" aria-label="Womit gerechnet wird">
+            <div class="feld">
+              <div class="feld-text">
+                <span class="feld-titel">Gewicht</span>
+                <p class="tz-kg-art" id="tz-kg-art"></p>
+              </div>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-kg"></span><span class="einheit">kg</span></span>
+            </div>
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-faktor-fett">Fett je kg</label>
+                <p class="fehler" id="tz-fehler-faktor-fett" data-fehler="faktor_fett" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-faktor-fett" name="faktor_fett" autocomplete="off" aria-describedby="tz-fehler-faktor-fett">
+                <span class="einheit">g</span>
+              </div>
+            </div>
+            <div class="feld">
+              <div class="feld-text">
+                <label for="tz-faktor-eiweiss">Eiweiß je kg</label>
+                <p class="fehler" id="tz-fehler-faktor-eiweiss" data-fehler="faktor_eiweiss" hidden></p>
+              </div>
+              <div class="mit-einheit">
+                <input type="text" inputmode="decimal" id="tz-faktor-eiweiss" name="faktor_eiweiss" autocomplete="off" aria-describedby="tz-fehler-faktor-eiweiss">
+                <span class="einheit">g</span>
+              </div>
+            </div>
+          </div>
+          <h3 class="angaben-titel nur-gewicht mit-gewicht" id="tz-block-empfehlung">Empfehlung</h3>
+          <div class="angaben nur-gewicht mit-gewicht" role="group" aria-labelledby="tz-block-empfehlung">
+            <div class="feld">
+              <span class="feld-text feld-titel"><span class="punkt kohlenhydrate" aria-hidden="true"></span>Kohlenhydrate</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-empf-kohlenhydrate"></span><span class="einheit">g</span></span>
+              <span class="gramm" id="tz-empf-anteil-kohlenhydrate"></span>
+            </div>
+            <div class="feld">
+              <span class="feld-text feld-titel"><span class="punkt eiweiss" aria-hidden="true"></span>Eiweiß</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-empf-eiweiss"></span><span class="einheit">g</span></span>
+              <span class="gramm" id="tz-empf-anteil-eiweiss"></span>
+            </div>
+            <div class="feld">
+              <span class="feld-text feld-titel"><span class="punkt fett" aria-hidden="true"></span>Fett</span>
+              <span class="mit-einheit"><span class="rad-wert" id="tz-empf-fett"></span><span class="einheit">g</span></span>
+              <span class="gramm" id="tz-empf-anteil-fett"></span>
+            </div>
+          </div>
+          <!-- Zum Ziel wird die Empfehlung erst mit "Übernehmen" und danach "Speichern" oben rechts. -->
+          <div class="tz-uebernehmen nur-gewicht mit-gewicht">
+            <p class="hinweis" id="tz-empf-stand" aria-live="polite"></p>
+            <button type="button" class="knopf klein" id="tz-uebernehmen">Übernehmen</button>
+          </div>
+          <p class="fehler nur-gewicht" data-fehler="makros" hidden></p>
+          <!-- Was übernommen ist: die Ziele für Fett und Eiweiß in Gramm -->
+          <input type="hidden" id="tz-gramm-ziel-fett" name="gramm_fett">
+          <input type="hidden" id="tz-gramm-ziel-eiweiss" name="gramm_eiweiss">
 
           <h3 class="angaben-titel" id="tz-block-weitere">Weitere Werte</h3>
           <div class="angaben" role="group" aria-labelledby="tz-block-weitere">
@@ -643,6 +726,44 @@
       </div>
       <div class="dialog-knoepfe">
         <button type="submit" class="knopf haupt">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Seite: das Körpergewicht. Oben der Verlauf für einen Zeitraum, darunter alle Einträge. Das Plus oben rechts
+       öffnet die Fläche "Gewicht eintragen" (dialog-wiegen). -->
+  <dialog id="dialog-gewicht" class="seite" data-ohne-entwurf aria-labelledby="gw-titel">
+    <form novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Zurück"><svg width="22" height="22" aria-hidden="true"><use href="#z-zurueck"/></svg></button>
+        <h2 id="gw-titel" tabindex="-1" autofocus>Gewicht</h2>
+        <button type="button" class="rund plus kopf-plus" id="gw-neu" aria-label="Gewicht eintragen" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/></svg></button>
+      </header>
+      <div class="fensterinhalt">
+        <div class="innen">
+          <!-- Der Zeitraum endet immer heute. Die letzte Auswahl merkt sich das Gerät. -->
+          <div class="wahlleiste breit gw-zeitraum" id="gw-zeitraum" role="group" aria-label="Zeitraum">
+            <button type="button" data-zeitraum="1M" aria-pressed="false" aria-label="1 Monat">1 M</button>
+            <button type="button" data-zeitraum="3M" aria-pressed="false" aria-label="3 Monate">3 M</button>
+            <button type="button" data-zeitraum="6M" aria-pressed="false" aria-label="6 Monate">6 M</button>
+            <button type="button" data-zeitraum="1J" aria-pressed="false" aria-label="1 Jahr">1 J</button>
+            <button type="button" data-zeitraum="alles" aria-pressed="false">Alles</button>
+          </div>
+          <dl class="gw-zahlen">
+            <div><dt>Start</dt><dd id="gw-start">–</dd></div>
+            <div><dt>Aktuell</dt><dd id="gw-aktuell">–</dd></div>
+            <div><dt>Unterschied</dt><dd id="gw-unterschied">–</dd></div>
+          </dl>
+          <!-- Die Tageswerte sind blasse Punkte, der Durchschnitt aus 7 Tagen ist die grüne Linie. Die Zeile darüber
+               erklärt beides und zeigt nach dem Antippen Datum und Wert. -->
+          <div class="tafel gw-verlauf">
+            <p class="gw-ablesen" id="gw-ablesen" aria-live="polite"></p>
+            <div class="gw-bild" id="gw-bild"></div>
+            <p class="hinweis gw-leer" id="gw-leer" hidden></p>
+          </div>
+          <h3 class="angaben-titel" id="gw-block-eintraege">Einträge</h3>
+          <div class="tafel gw-eintraege" id="gw-eintraege"></div>
+        </div>
       </div>
     </form>
   </dialog>
@@ -702,7 +823,7 @@
           </div>
           <p class="fehler" id="bk-fehler" role="alert" hidden></p>
           <input type="file" class="datei-eingabe" id="bk-datei" accept=".json,.txt,application/json,text/plain" tabindex="-1" aria-hidden="true">
-          <p class="hinweis angaben-fuss">Deine Daten liegen nur auf diesem Gerät. Ein Backup ist eine Datei mit allen Lebensmitteln, Einträgen, Mahlzeiten und Zielen. Leg sie zum Beispiel in iCloud Drive ab. Dein Schlüssel ist nicht darin.</p>
+          <p class="hinweis angaben-fuss">Deine Daten liegen nur auf diesem Gerät. Ein Backup ist eine Datei mit allen Lebensmitteln, Einträgen, Mahlzeiten, Zielen und deinem Gewicht. Leg sie zum Beispiel in iCloud Drive ab. Dein Schlüssel ist nicht darin.</p>
           <p class="hinweis angaben-fuss" id="bk-dauerhaft" hidden></p>
           <p class="hinweis version" id="es-version"></p>
         </div>
@@ -772,6 +893,39 @@
       <div class="dialog-knoepfe">
         <button type="button" class="knopf" data-schliessen>Abbrechen</button>
         <button type="submit" class="knopf haupt">Übernehmen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Fläche von unten: das Gewicht für einen Tag eintragen oder ändern. Je Tag gibt es einen Eintrag. Sie liegt
+       über "Tag", über der Seite "Gewicht" oder über "Tagesziele" und steht darum weiter hinten als diese. -->
+  <dialog id="dialog-wiegen" class="flaeche ziehbar" data-ohne-entwurf aria-labelledby="wg-titel">
+    <form id="wg-formular" novalidate>
+      <header class="fensterkopf">
+        <button type="button" class="rund kopf-weg" data-zurueck aria-label="Abbrechen"><svg width="22" height="22" aria-hidden="true"><use href="#z-zu"/></svg></button>
+        <h2 id="wg-titel" tabindex="-1" autofocus>Gewicht eintragen</h2>
+        <button type="submit" class="kopf-ja">Speichern</button>
+      </header>
+      <div class="fensterinhalt">
+        <div class="feld">
+          <label for="wg-kg">Gewicht</label>
+          <div class="mit-einheit">
+            <input type="text" inputmode="decimal" id="wg-kg" name="kg" autocomplete="off" aria-describedby="wg-fehler-kg">
+            <span class="einheit">kg</span>
+          </div>
+          <p class="fehler" id="wg-fehler-kg" data-fehler="kg" hidden></p>
+        </div>
+        <div class="feld">
+          <label for="wg-datum">Datum</label>
+          <input type="date" id="wg-datum" name="datum" aria-describedby="wg-fehler-datum">
+          <p class="fehler" id="wg-fehler-datum" data-fehler="datum" hidden></p>
+        </div>
+        <p class="hinweis wg-hinweis" id="wg-hinweis" aria-live="polite" hidden></p>
+        <p class="fehler" data-fehler="allgemein" hidden></p>
+      </div>
+      <div class="dialog-knoepfe">
+        <button type="button" class="knopf" data-schliessen>Abbrechen</button>
+        <button type="submit" class="knopf haupt">Speichern</button>
       </div>
     </form>
   </dialog>

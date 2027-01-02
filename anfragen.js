@@ -38,8 +38,8 @@ class Absage extends Error {
 /** Ein Tag: Mahlzeiten, Einträge, Summen, Ziele und die Tabelle für den Bereich "Nährwerte". */
 async function tagZeigen(datum) {
   rechnen.datumPruefen(datum);
-  const { eintraege, mahlzeiten, kalorienziel, anteile, grenzen } = await speicher.tagHolen(datum);
-  const ansicht = rechnen.tagesansicht(eintraege, mahlzeiten, kalorienziel, anteile, grenzen);
+  const { eintraege, mahlzeiten, kalorienziel, anteile, grenzen, koerper } = await speicher.tagHolen(datum);
+  const ansicht = rechnen.tagesansicht(eintraege, mahlzeiten, kalorienziel, anteile, grenzen, koerper.gramm);
   const jetzt = heute();
   const { kalorienziel: aktuell } = await speicher.zieleFuer(jetzt);
   Object.assign(ansicht.kalorienziel, {
@@ -149,18 +149,128 @@ async function einrichten(daten) {
   return { ok: true };
 }
 
-/** Die Seite "Tagesziele": Kalorienziel, Verteilung und die beiden Tageswerte. Stimmt etwas nicht, bleibt alles, wie es war. */
+/**
+ * Die Seite "Tagesziele": Kalorienziel, Verteilung und die beiden Tageswerte. Stimmt etwas nicht, bleibt alles, wie es war.
+ *
+ * Die Makros gelten entweder nach Prozent oder nach Körpergewicht (modus "gewicht"). Dann stehen Fett und Eiweiß
+ * in Gramm fest, so wie sie zuvor aus der Empfehlung übernommen wurden, und die Kohlenhydrate bekommen den Rest.
+ */
 async function tageszieleSpeichern(daten) {
   const ab = heute();
+  const bisher = await speicher.zieleFuer(ab);
   // Gibt es noch gar kein Kalorienziel, darf das Feld leer bleiben. So lassen sich die anderen Werte trotzdem ändern.
-  const ohneZiel = daten.kcal === "" && (await speicher.zieleFuer(ab)).kalorienziel === null;
-  const [kcal, anteile, grenzen] = zusammenPruefen(
+  const ohneZiel = daten.kcal === "" && bisher.kalorienziel === null;
+  const nachGewicht = daten.modus === "gewicht";
+  const mitFaktoren = "faktor_fett" in daten || "faktor_eiweiss" in daten;
+  const [kcal, anteile, grenzen, faktoren, gramm] = zusammenPruefen(
     () => (ohneZiel ? null : rechnen.kalorienzielPruefen(daten.kcal)),
     () => rechnen.anteilePruefen(daten),
-    () => rechnen.grenzenPruefen(daten)
+    () => rechnen.grenzenPruefen(daten),
+    () => (nachGewicht || mitFaktoren ? rechnen.faktorenPruefen(daten) : null),
+    () => (nachGewicht ? rechnen.grammZielePruefen(daten) : null)
   );
-  await speicher.tageszieleSetzen(kcal, anteile, grenzen, ab);
+  if (nachGewicht && kcal === null) {
+    throw new Eingabefehler({ makros: "Für Ziele nach Körpergewicht braucht es ein Kalorienziel." });
+  }
+  if (nachGewicht && rechnen.kohlenhydrateAus(kcal, gramm) === null) {
+    throw new Eingabefehler({ makros: ZU_WENIG_KCAL });
+  }
+  // Wer dazu nichts mitschickt, lässt es, wie es ist.
+  let koerper = null;
+  if ("modus" in daten || mitFaktoren) {
+    koerper = {
+      modus: nachGewicht ? "gewicht" : "prozent",
+      gramm,
+      faktoren: faktoren
+        ? { fett: rechnen.zahlZumSpeichern(faktoren.fett), eiweiss: rechnen.zahlZumSpeichern(faktoren.eiweiss) }
+        : bisher.koerper.faktoren,
+    };
+  }
+  await speicher.tageszieleSetzen(kcal, anteile, grenzen, ab, koerper);
   return { ok: true };
+}
+
+// ----- Körpergewicht -----
+
+const ZU_WENIG_KCAL = "Dein Kalorienziel reicht für so viel Fett und Eiweiß nicht aus.";
+const kgText = (kg) => rechnen.zahlAlsText(kg, 1);
+
+/** Kurz, was die anderen Ansichten wissen müssen: der letzte Eintrag und ob für heute schon einer da ist. */
+async function gewichtStand() {
+  const jetzt = heute();
+  const eintraege = (await speicher.gewichteHolen()).filter((eintrag) => eintrag.datum <= jetzt);
+  const letzter = eintraege[eintraege.length - 1] || null;
+  return {
+    heute: jetzt,
+    anzahl: eintraege.length,
+    letzter: letzter && { datum: letzter.datum, kg: kgText(letzter.kg) },
+    heute_eingetragen: letzter !== null && letzter.datum === jetzt,
+  };
+}
+
+/** Die Seite "Gewicht" für einen Zeitraum, dazu alle Einträge, der neueste zuerst. */
+async function gewichtVerlauf(zeitraum) {
+  if (!rechnen.ZEITRAEUME.includes(zeitraum)) throw new Absage(404, { fehler: "Diesen Zeitraum gibt es nicht." });
+  const jetzt = heute();
+  const eintraege = await speicher.gewichteHolen();
+  return {
+    heute: jetzt,
+    ...rechnen.gewichtsVerlauf(eintraege, zeitraum, jetzt),
+    eintraege: eintraege.map(({ datum, kg }) => ({ datum, kg: kgText(kg) })).reverse(),
+  };
+}
+
+/** Ein Eintrag je Tag: Gibt es für den Tag schon einen, wird er geändert. `bisher`: von diesem Tag zieht er um. */
+async function gewichtEintragen(datum, daten) {
+  const jetzt = heute();
+  const [tag, kg, bisher] = zusammenPruefen(
+    () => rechnen.gewichtsdatumPruefen(datum, jetzt),
+    () => rechnen.gewichtPruefen(daten.kg),
+    () => (daten.bisher === null || daten.bisher === undefined ? null : rechnen.datumPruefen(daten.bisher, "bisher"))
+  );
+  await speicher.gewichtSetzen(tag, kg, bisher);
+  return { ok: true, datum: tag, kg: kgText(kg) };
+}
+
+/**
+ * Die Empfehlung nach Körpergewicht, so wie sie auf der Seite "Tagesziele" steht. Gespeichert wird hier nichts.
+ * daten: was gerade in den Feldern steht (kcal und die beiden Faktoren) und die schon übernommenen Ziele in Gramm.
+ * Ergebnis: die Grundlage (welches Gewicht), die Empfehlung, die übernommenen Ziele und ob beide sich unterscheiden.
+ */
+async function empfehlungZeigen(daten) {
+  const grundlage = rechnen.gewichtsGrundlage(await speicher.gewichteHolen(), heute());
+  const lesbar = (pruefung) => {
+    try {
+      return pruefung();
+    } catch (fehler) {
+      if (!(fehler instanceof Eingabefehler)) throw fehler;
+      return null;
+    }
+  };
+  const kcal = lesbar(() => rechnen.kalorienzielPruefen(daten.kcal));
+  const faktoren = lesbar(() => rechnen.faktorenPruefen(daten));
+  const ziel = lesbar(() => rechnen.grammZielePruefen(daten));
+  // Fett und Eiweiß in Gramm, dazu die Kohlenhydrate aus dem, was vom Kalorienziel bleibt.
+  const zeigen = (gramm) => {
+    const kohlenhydrate = kcal === null ? null : rechnen.kohlenhydrateAus(kcal, gramm);
+    return {
+      fett: String(gramm.fett),
+      eiweiss: String(gramm.eiweiss),
+      kohlenhydrate: kohlenhydrate === null ? null : String(kohlenhydrate),
+      anteile: kohlenhydrate === null ? null : rechnen.anteileAusGramm({ ...gramm, kohlenhydrate }),
+      reicht: kohlenhydrate !== null,
+    };
+  };
+  const empfohlen = grundlage && faktoren ? rechnen.makroEmpfehlung(grundlage.kg, faktoren) : null;
+  return {
+    grundlage: grundlage && { art: grundlage.art, kg: kgText(grundlage.kg), datum: grundlage.datum, anzahl: grundlage.anzahl },
+    kcal: kcal === null ? null : String(kcal),
+    faktoren_lesbar: faktoren !== null,
+    empfehlung: empfohlen && zeigen(empfohlen),
+    ziel: ziel && zeigen(ziel),
+    neu: Boolean(empfohlen && ziel) && (empfohlen.fett !== ziel.fett || empfohlen.eiweiss !== ziel.eiweiss),
+    hinweis: kcal !== null && empfohlen && rechnen.kohlenhydrateAus(kcal, empfohlen) === null ? ZU_WENIG_KCAL : null,
+  };
 }
 
 // ----- Schlüssel für Claude -----
@@ -202,7 +312,7 @@ async function backupErstellen() {
 async function backupAnsehen(daten) {
   const { erstellt, daten: neue } = backupLesen(daten.text);
   const jetzige = await speicher.allesLesen();
-  const zaehlen = (alle) => ({ lebensmittel: alle.lebensmittel.length, eintraege: alle.eintraege.length });
+  const zaehlen = (alle) => ({ lebensmittel: alle.lebensmittel.length, eintraege: alle.eintraege.length, gewichte: alle.gewichte.length });
   return { erstellt, backup: zaehlen(neue), jetzt: zaehlen(jetzige) };
 }
 
@@ -279,10 +389,30 @@ const WEGE = [
   // Einstellungen. Jede Änderung gilt ab heute, frühere Tage behalten, was damals galt.
   ["GET", /^\/api\/einstellungen$/, async () => {
     const jetzt = heute();
-    const { kalorienziel, anteile, grenzen } = await speicher.zieleFuer(jetzt);
-    return { heute: jetzt, ...rechnen.einstellungenAnsicht(kalorienziel, anteile, grenzen) };
+    const { kalorienziel, anteile, grenzen, koerper } = await speicher.zieleFuer(jetzt);
+    return { heute: jetzt, ...rechnen.einstellungenAnsicht(kalorienziel, anteile, grenzen, koerper) };
   }],
   ["PUT", /^\/api\/tagesziele$/, tageszieleSpeichern],
+  ["POST", /^\/api\/makro-empfehlung$/, empfehlungZeigen],
+
+  // Körpergewicht: je Tag höchstens ein Eintrag
+  ["GET", /^\/api\/gewicht$/, gewichtStand],
+  ["GET", /^\/api\/gewicht\/verlauf\/([^/]+)$/, gewichtVerlauf],
+  ["GET", /^\/api\/gewicht\/([^/]+)$/, async (datum) => {
+    const eintrag = await speicher.gewichtHolen(rechnen.datumPruefen(datum));
+    return { datum, kg: eintrag ? kgText(eintrag.kg) : null };
+  }],
+  ["PUT", /^\/api\/gewicht\/([^/]+)$/, gewichtEintragen],
+  // Der entfernte Eintrag kommt mit zurück. "Rückgängig" legt ihn damit genau so wieder zurück.
+  ["DELETE", /^\/api\/gewicht\/([^/]+)$/, async (datum) => (
+    { ok: true, eintrag: await speicher.gewichtLoeschen(rechnen.datumPruefen(datum)) }
+  )],
+  ["POST", /^\/api\/gewicht\/zuruecklegen$/, async ({ eintrag }) => {
+    const zeile = eintrag || {};
+    const [datum, kg] = zusammenPruefen(() => rechnen.datumPruefen(zeile.datum), () => rechnen.gewichtPruefen(zeile.kg));
+    await speicher.gewichtZuruecklegen(datum, kg);
+    return { ok: true };
+  }],
   // Dasselbe einzeln. "Ziel ändern" im Bereich "Tag" ändert nur das Kalorienziel.
   ["PUT", /^\/api\/kalorienziel$/, async (daten) => {
     const [kcal, ab] = [rechnen.kalorienzielPruefen(daten.kcal), heute()];

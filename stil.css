@@ -1481,7 +1481,8 @@ input[aria-invalid="true"] {
 }
 
 /* Ein Makro bei "Tagesziele": Die ganze Zeile ist ein Knopf und öffnet die Fläche mit den drei Rädern. */
-.rad-zeile {
+.rad-zeile,
+.tz-wiegen {
   width: 100%;
   padding: 0;
   border: 0;
@@ -1491,7 +1492,8 @@ input[aria-invalid="true"] {
 
 .rad-zeile .mit-einheit { min-height: inherit; } /* so hoch wie die Zeilen mit einem Feld */
 
-.rad-zeile:focus-visible {
+.rad-zeile:focus-visible,
+.tz-wiegen:focus-visible {
   border-radius: 14px;
   outline-offset: -3px;
 }
@@ -1607,6 +1609,271 @@ input[aria-invalid="true"] {
   outline: 3px solid var(--akzent);
   outline-offset: 2px;
 }
+
+/* Dieselbe Leiste über die ganze Breite, auf dem grauen Grund einer Seite. --teile: wie viele nebeneinander stehen. */
+.wahlleiste.breit {
+  grid-template-columns: repeat(var(--teile, 2), minmax(0, 1fr));
+  max-width: none;
+  margin: 6px 0 0;
+  background: var(--flaeche);
+}
+
+.wahlleiste.breit span,
+.wahlleiste button { min-height: 38px; }
+
+/* Mit Knöpfen statt Auswahlpunkten: für eine Ansicht, die nichts zum Speichern ist */
+.wahlleiste button {
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wahlleiste button[aria-pressed="true"] {
+  background: var(--tinte);
+  color: var(--flaeche);
+}
+
+.gw-zeitraum { --teile: 5; }
+
+/* ---------- Tagesziele: die Makros nach Prozent oder nach Körpergewicht ---------- */
+#tz-formular[data-modus="gewicht"] .nur-prozent,
+#tz-formular:not([data-modus="gewicht"]) .nur-gewicht,
+#tz-formular[data-gewicht="ohne"] .mit-gewicht,
+#tz-formular:not([data-gewicht="ohne"]) .ohne-gewicht { display: none !important; }
+
+.tz-modus + .angaben,
+.tz-modus ~ .ohne-gewicht,
+.tz-modus ~ .mit-gewicht:not(.angaben-titel):not(.tz-uebernehmen) { margin-top: 10px; }
+
+.tz-modus ~ .angaben-titel + .angaben { margin-top: 6px; }
+
+/* Unter "Gewicht" steht klein, woher es kommt. */
+.tz-kg-art {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.tz-wiegen svg {
+  flex: 0 0 auto;
+  color: var(--akzent);
+}
+
+/* Links, was gerade gilt, rechts der Knopf */
+.tz-uebernehmen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 10px;
+  padding: 0 4px;
+}
+
+.tz-uebernehmen .hinweis { min-width: 0; }
+
+.tz-uebernehmen .knopf {
+  --knopf-grund: var(--flaeche);
+  flex: 0 0 auto;
+  min-height: 40px;
+  color: var(--akzent);
+}
+
+.tz-uebernehmen .knopf:disabled {
+  color: var(--tinte-2);
+  opacity: 0.6;
+}
+
+/* ---------- Gewicht ---------- */
+/* Unter "Tag": eine schmale Zeile, solange für heute noch kein Gewicht eingetragen ist */
+.gewicht-zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  padding: 0 16px 0 20px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--flaeche);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.gewicht-zeile svg {
+  flex: 0 0 auto;
+  color: var(--akzent);
+}
+
+/* Das Plus oben rechts auf der Seite "Gewicht" */
+.kopf-plus {
+  grid-column: 3;
+  justify-self: end;
+}
+
+/* Start, Aktuell und Unterschied: alle in derselben Farbe. Mehr oder weniger wird nicht gewertet. */
+.gw-zahlen {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0 4px;
+}
+
+.gw-zahlen dt {
+  color: var(--tinte-2);
+  font-size: 13px;
+}
+
+.gw-zahlen dd {
+  margin: 1px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.gw-kg-klein {
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.gw-verlauf {
+  margin-top: 14px;
+  padding: 14px 12px 10px;
+}
+
+/* Die Zeile über dem Diagramm: erst die Erklärung von Punkt und Linie, nach dem Antippen Datum und Wert */
+.gw-ablesen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: center;
+  gap: 2px 14px;
+  min-height: 46px; /* zwei Zeilen: So rückt das Diagramm beim Antippen nicht */
+  padding: 0 4px 6px;
+  color: var(--tinte-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+}
+
+.gw-ablesen span { white-space: nowrap; }
+
+.gw-ablesen b,
+.gw-ablesen-tag {
+  color: var(--tinte);
+  font-weight: 600;
+}
+
+.gw-ablesen-tag { flex-basis: 100%; }
+
+.gw-zeichen {
+  display: inline-block;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.gw-zeichen.tageswert {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tinte-2);
+  opacity: 0.55;
+}
+
+.gw-zeichen.schnitt {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--akzent);
+}
+
+/* Zur Seite gezogen wird abgelesen, nach oben und unten scrollt die Seite wie immer. */
+.gw-bild {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.gw-bild svg {
+  display: block;
+  overflow: visible;
+}
+
+.gw-netz line { stroke: var(--linie); }
+
+.gw-netz text {
+  fill: var(--tinte-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gw-punkte circle {
+  fill: var(--tinte-2);
+  opacity: 0.38;
+}
+
+.gw-linie {
+  fill: none;
+  stroke: var(--akzent);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gw-einzeln { fill: var(--akzent); }
+
+.gw-zeiger line { stroke: var(--rand); }
+
+.gw-zeiger-tag {
+  fill: var(--flaeche);
+  stroke: var(--tinte-2);
+  stroke-width: 2;
+}
+
+.gw-zeiger-schnitt {
+  fill: var(--akzent);
+  stroke: var(--flaeche);
+  stroke-width: 2;
+}
+
+.gw-leer {
+  padding: 34px 12px 38px;
+  text-align: center;
+}
+
+/* Die Einträge: Tag und Gewicht. Nach links gewischt kommt "Entfernen" zum Vorschein, wie unter "Tag". */
+.gw-eintraege {
+  margin-top: 6px;
+  padding: 4px 16px;
+}
+
+.gw-eintraege .zeilen { margin-top: 0; }
+.gw-eintraege .zeile:first-child { border-top: 0; }
+
+.gw-eintraege .zeilenkopf.eintrag {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: 13px;
+  padding-bottom: 13px;
+}
+
+.gw-kg {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wg-hinweis { margin-top: 12px; }
 
 .angaben-fuss { margin-top: 10px; }
 
@@ -3164,6 +3431,19 @@ dialog h2:focus { outline: none; }
   }
 
   .daneben .dialog-knoepfe:not(:has([type="submit"]:not([hidden]))) { display: none; }
+
+  /* Seite "Gewicht" neben der Liste: Das Plus steht rechts neben der Überschrift. */
+  .daneben .fensterkopf:has(.kopf-plus) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+  }
+
+  .daneben .fensterkopf:has(.kopf-plus) h2 { margin-bottom: 0; }
+
+  /* Hier ist der Grund schon weiß. Die Leiste zum Umschalten bekommt darum den grauen Ton. */
+  .daneben .wahlleiste.breit { background: var(--grund); }
 
   .zeilenkopf.eintrag { grid-template-columns: minmax(0, 1fr) 7rem minmax(3.2rem, auto); }
 
